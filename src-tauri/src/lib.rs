@@ -653,28 +653,28 @@ async fn items_paste_ocr(app: AppHandle, id: String) -> ActionResult {
     };
 
     let existing = ocr_text.filter(|t| !t.trim().is_empty());
-    let text = match existing {
-        Some(t) => t,
-        None => {
-            let img_path = state.store.images_dir().join(&image);
-            let extracted = tauri::async_runtime::spawn_blocking(move || {
-                shared_ocr()
-                    .get_or_init(OcrWorker::start)
-                    .recognize_sync(img_path)
-            })
-            .await
-            .ok()
-            .flatten()
-            .filter(|t| !t.trim().is_empty());
+    let img_path = state.store.images_dir().join(&image);
+    let fresh = tauri::async_runtime::spawn_blocking(move || {
+        shared_ocr()
+            .get_or_init(OcrWorker::start)
+            .recognize_sync(img_path)
+    })
+    .await
+    .ok()
+    .flatten()
+    .filter(|t| !t.trim().is_empty());
 
-            let Some(extracted) = extracted else {
-                return ActionResult::err("No text found in image");
-            };
+    let text = match fresh {
+        Some(extracted) => {
             if state.store.set_image_text(&image, &extracted) {
                 push_items(&app, &state.store.get_items());
             }
             extracted
         }
+        None => match existing {
+            Some(t) => t,
+            None => return ActionResult::err("No text found in image"),
+        },
     };
 
     if let Err(err) = write_text(&text) {
