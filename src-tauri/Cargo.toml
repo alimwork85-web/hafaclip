@@ -1,6 +1,6 @@
 [package]
 name = "hafaclip"
-version = "4.1.0"
+version = "4.1.1"
 description = "Clipboard manager for Windows that lives on the screen edge and expands on hover."
 authors = ["Ali Alhumedi"]
 license = "MIT"
