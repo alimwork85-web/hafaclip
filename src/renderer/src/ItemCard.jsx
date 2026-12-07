@@ -62,7 +62,7 @@ function Preview({ lang, item, expanded = false, onPastePart, onExtractPart }) {
   // dir="auto" takes the direction from the first strong letter, so Arabic and mixed text read correctly.
   if (item.kind === 'text') return <p className="card-text" dir="auto">{item.text}</p>
   if (item.kind === 'image')
-    return <img className="card-image" src={`clip://image/${item.image}`} alt={t(lang, 'imageAlt', item.width, item.height)} loading="lazy" />
+    return <img className="card-image" src={window.panel?.imageUrl?.(item.image) ?? `http://clip.localhost/image/${item.image}`} alt={t(lang, 'imageAlt', item.width, item.height)} loading="lazy" />
   if (item.kind === 'files') {
     const shown = expanded ? item.files : item.files.slice(0, FILES_SHOWN)
     return (
@@ -213,15 +213,9 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
 
   const startDrag = (e) => {
     const text = plainText(item)
-    // Shift held when the drag starts: text goes out as a .txt file instead.
-    if (text !== null && !e.shiftKey) {
-      e.dataTransfer.setData('text/plain', text)
-      e.dataTransfer.effectAllowed = 'copy'
-    } else {
-      // Images and files need a native OS drag with real files.
-      e.preventDefault()
-      onDragOut(text !== null)
-    }
+    e.preventDefault()
+    // Shift held on a text-only group drags it out as a .txt file instead of plain text.
+    onDragOut(text !== null && e.shiftKey)
   }
 
   return (
@@ -290,7 +284,14 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
       )}
       <footer>
         {isText && (
-          <span className="grip" draggable onDragStart={startDrag} title={t(lang, 'dragText')} aria-hidden="true">
+          <span
+            className="grip"
+            draggable
+            onDragStart={startDrag}
+            onClick={(e) => e.stopPropagation()}
+            title={t(lang, 'dragText')}
+            aria-hidden="true"
+          >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
           </span>
         )}

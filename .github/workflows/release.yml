@@ -1,5 +1,4 @@
-# Builds HafaClip on GitHub and attaches the installer to the release, so every download is built from the published code.
-# Runs when a release is published (write its notes first, then publish), or by hand for an existing tag.
+# Builds HafaClip on GitHub and attaches the NSIS installer to the release.
 name: Release
 
 on:
@@ -8,8 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to build and attach (e.g. v3.6.0)
-        required: true
+        description: Optional release tag to attach (leave blank to build & upload artifact only)
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -23,28 +23,44 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.TAG || github.ref }}
 
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - run: npm ci
+      - run: npm test
+      - run: npm run test:rust
 
       - name: Build
         shell: pwsh
         run: |
-          $v = $env:TAG.TrimStart('v')
-          # --publish never: the upload below is the only one, electron-builder must not publish on its own.
-          npm run dist -- --publish never
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          if ($env:TAG -and $env:TAG.TrimStart('v') -ne $v) {
+            throw "Tag $($env:TAG) does not match package.json version $v"
+          }
+          npm run dist
           if ($LASTEXITCODE) { throw "build failed" }
-          # The installer is named from package.json, so a missing file means the version was not bumped.
-          if (-not (Test-Path "dist/HafaClip Setup $v.exe")) { throw "package.json version does not match the tag $v" }
-          Copy-Item "dist/HafaClip Setup $v.exe" "HafaClip.Setup.$v.exe"
+          $setup = "src-tauri/target/release/bundle/nsis/HafaClip_${v}_x64-setup.exe"
+          if (-not (Test-Path $setup)) { throw "Missing $setup" }
+          Copy-Item $setup "HafaClip.Setup.$v.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hafaclip-installer
+          path: HafaClip.Setup.*.exe
 
       - name: Attach to the release
+        if: ${{ env.TAG != '' }}
         shell: pwsh
         run: |
-          $v = $env:TAG.TrimStart('v')
+          $v = (Get-Content package.json | ConvertFrom-Json).version
           gh release upload $env:TAG "HafaClip.Setup.$v.exe" --clobber

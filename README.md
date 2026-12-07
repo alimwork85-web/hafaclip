@@ -8,7 +8,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/alimwork85-web/hafaclip?style=flat-square&color=b07cff" alt="MIT license"></a>
   <a href="https://github.com/alimwork85-web/hafaclip/releases"><img src="https://img.shields.io/github/downloads/alimwork85-web/hafaclip/total?style=flat-square&color=34d399" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/interface-English%20%7C%20%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-f59e0b?style=flat-square" alt="English | العربية">
-  <img src="https://img.shields.io/badge/built%20with-Electron-47848f?style=flat-square&logo=electron" alt="Built with Electron">
+  <img src="https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-24c8d8?style=flat-square&logo=tauri" alt="Built with Tauri 2 and Rust">
 </p>
 
 <p align="center"><a href="#english">English</a> · <a href="#arabic">العربية</a></p>
@@ -17,7 +17,9 @@
 
 <h1 align="center">HafaClip <sub><sup>(Edge Clipboard)</sup></sub></h1>
 
-**HafaClip** (حافة, Arabic for *edge*; previously named Edge Clipboard) is a free, open-source clipboard manager for Windows. It hides as a thin line on the edge of your screen; move the mouse there (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) and your clipboard history slides out. Everything stays on your computer.
+**HafaClip** (حافة, Arabic for *edge*; previously named Edge Clipboard) is a free, open-source clipboard manager for Windows built with **Tauri 2 & Rust**. It hides as a thin line on the edge of your screen; move the mouse there (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) and your clipboard history slides out. Everything stays on your computer.
+
+**New in 4.0.** Rewritten from Electron to native **Rust + Tauri 2**: the Windows installer drops from ~100 MB to **~2 MB**, using native Win32 clipboard APIs, native Windows WinRT OCR, and pure-Rust PDF export while keeping full compatibility with your existing history and settings in `%APPDATA%\edge-clipboard`.
 
 <p align="center">
   <img src="assets/demo.gif" alt="Hover the screen edge to open the panel, copy an item and switch tabs; the handle lights up on a new copy" width="320">
@@ -91,7 +93,7 @@ Turn `hgsghl ugd;l` into «السلام عليكم» (and back) with one click.
 
 <img src="assets/features/merge-en.svg" alt="Copy, drag, merge" height="44">
 
-Copy part of a text, drag and drop in and out, merge several items into one (drag a card onto another, or <kbd>Ctrl</kbd>+click) and split them back.
+Copy part of a text, drag and drop files in and cards out, merge several items into one (drag an image/file card onto another, or <kbd>Ctrl</kbd>+click) and split them back.
 
 **New in 3.9.** Hold <kbd>Shift</kbd> as you start dragging a text card to drop it as a `.txt` file.
 
@@ -141,7 +143,7 @@ Can be turned off from the tray icon, and capturing can be paused on demand.
 
 ## Install
 
-1. Download **`HafaClip Setup x.y.z.exe`** from the [latest release](https://github.com/alimwork85-web/hafaclip/releases/latest).
+1. Download **`HafaClip.Setup.x.y.z.exe`** from the [latest release](https://github.com/alimwork85-web/hafaclip/releases/latest).
 2. Run it. It installs for your user only (no admin rights) and adds **HafaClip** to the desktop and the Start menu. Installing it over Edge Clipboard keeps your history and settings.
 3. The handle appears on the left edge of the screen; the app also starts with Windows from now on.
 
@@ -170,11 +172,7 @@ Can be turned off from the tray icon, and capturing can be paused on demand.
 
 ## Smaller download
 
-Version 3.0.0 ships only the English and Arabic language files of Chromium and compresses harder:
-
-<p align="center">
-  <img src="assets/size-chart.svg" alt="Installer 107.8 MB to 99.7 MB, installed 360 MB to 313 MB" width="640">
-</p>
+Version **4.0.0** moves from Electron to **Tauri 2 + Rust**, shrinking the Windows installer from ~100 MB to **~2 MB** (after an earlier 3.0.0 reduction from 107.8 MB to 99.7 MB) with much lower memory and disk footprint.
 
 ## Privacy
 
@@ -182,7 +180,7 @@ Your clipboard **never leaves your PC**. History is stored only in `%APPDATA%\ed
 
 ## Feedback and contributing
 
-Feedback is very welcome, and so is help:
+We are ready to hear your suggestions for HafaClip, happy to collaborate on developing and improving it, and eager to respond to any issue you encounter:
 
 - **Found a bug or something confusing?** [Open an issue](https://github.com/alimwork85-web/hafaclip/issues/new) with what you did, what you expected and what happened (a screenshot helps).
 - **Have an idea or a suggestion?** Open an issue and describe it; small or big, all ideas are read.
@@ -193,19 +191,19 @@ Messages in English or Arabic are both fine.
 
 ## Build from source
 
-Requires [Node.js](https://nodejs.org) 22 or newer.
+Requires [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) (MSVC toolchain on Windows), and WebView2 (pre-installed on Windows 10/11).
 
 ```bash
 git clone https://github.com/alimwork85-web/hafaclip.git
 cd hafaclip
 npm install
-node node_modules/electron/install.js   # downloads Electron if npm skipped install scripts
 npm test
+npm run test:rust
 npm start          # run the app
-npm run dist       # build the Windows installer into dist/
+npm run dist       # build the Windows NSIS installer into src-tauri/target/release/bundle/nsis/
 ```
 
-Built with [Electron](https://www.electronjs.org), [React](https://react.dev), [electron-vite](https://electron-vite.org), [koffi](https://koffi.dev) for Win32 clipboard calls, [emojibase-data](https://emojibase.dev) for emoji, [Unicode CLDR](https://cldr.unicode.org) for Arabic emoji names, and the [Cairo](https://github.com/Gue3bara/Cairo), [Tajawal](https://fonts.google.com/specimen/Tajawal) and [IBM Plex Sans Arabic](https://github.com/IBM/plex) fonts (SIL Open Font License).
+Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [windows-rs](https://github.com/microsoft/windows-rs) for Win32/WinRT APIs, [React 19](https://react.dev), [Vite](https://vite.dev), [emojibase-data](https://emojibase.dev) for emoji, [Unicode CLDR](https://cldr.unicode.org) for Arabic emoji names, and the [Cairo](https://github.com/Gue3bara/Cairo), [Tajawal](https://fonts.google.com/specimen/Tajawal) and [IBM Plex Sans Arabic](https://github.com/IBM/plex) fonts (SIL Open Font License).
 
 ---
 
@@ -215,7 +213,9 @@ Built with [Electron](https://www.electronjs.org), [React](https://react.dev), [
 
 <h1 align="center">حافة · HafaClip <sub><sup>(Edge Clipboard)</sup></sub></h1>
 
-**حافة (HafaClip)**، واسمه السابق Edge Clipboard، مدير حافظة مجاني ومفتوح المصدر لنظام Windows. يختبئ كخط رفيع على حافة الشاشة؛ حرّك الفأرة إليه (أو اضغط <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) فينزلق لك سجل كل ما نسخته. كل شيء يبقى على جهازك.
+**حافة (HafaClip)**، واسمه السابق Edge Clipboard، مدير حافظة مجاني ومفتوح المصدر لنظام Windows مبني بـ **Tauri 2 وRust**. يختبئ كخط رفيع على حافة الشاشة؛ حرّك الفأرة إليه (أو اضغط <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) فينزلق لك سجل كل ما نسخته. كل شيء يبقى على جهازك.
+
+**جديد في 4.0.** إعادة بناء كاملة من Electron إلى **Rust + Tauri 2** الأصلي: انخفض حجم مثبّت Windows من ~100 ميجابايت إلى **~2 ميجابايت**، مع استدعاءات Win32 أصلية للحافظة، وقراءة نصوص الصور عبر WinRT OCR، وتصدير PDF بـ Rust الخالص، مع الحفاظ على التوافق التام مع سجلك وإعداداتك في `%APPDATA%\edge-clipboard`.
 
 ### المزايا
 
@@ -285,7 +285,7 @@ Built with [Electron](https://www.electronjs.org), [React](https://react.dev), [
 
 <img src="assets/features/merge-ar.svg" alt="انسخ واسحب وادمج" height="44">
 
-انسخ جزءًا من النص، واسحب وأفلت من اللوحة وإليها، وادمج عدة عناصر في عنصر واحد (اسحب بطاقة إلى بطاقة أخرى، أو Ctrl+نقرة) ثم افصلها.
+انسخ جزءًا من النص، واسحب وأفلت الملفات إلى اللوحة والبطاقات خارجها، وادمج عدة عناصر في عنصر واحد (اسحب بطاقة صورة أو ملف إلى أخرى، أو Ctrl+نقرة) ثم افصلها.
 
 **جديد في 3.9.** اضغط <kbd>Shift</kbd> وأنت تبدأ سحب بطاقة نص لتفلتها كملف `.txt`.
 
@@ -325,7 +325,7 @@ Built with [Electron](https://www.electronjs.org), [React](https://react.dev), [
 
 ### التثبيت
 
-1. نزّل **`HafaClip Setup x.y.z.exe`** من [آخر إصدار](https://github.com/alimwork85-web/hafaclip/releases/latest).
+1. نزّل **`HafaClip.Setup.x.y.z.exe`** من [آخر إصدار](https://github.com/alimwork85-web/hafaclip/releases/latest).
 2. شغّله. يُثبَّت لحسابك فقط (بلا صلاحيات مدير) ويضيف **HafaClip** إلى سطح المكتب وقائمة ابدأ. تثبيته فوق Edge Clipboard يحافظ على سجلك وإعداداتك.
 3. يظهر المقبض على الحافة اليسرى من الشاشة، ويعمل التطبيق مع بدء Windows من الآن.
 
@@ -337,7 +337,7 @@ Built with [Electron](https://www.electronjs.org), [React](https://react.dev), [
 
 ### ملاحظاتك ومشاركتك مرحّب بها
 
-يسعدني سماع رأيك، ويسعدني أكثر أن تشاركني:
+نحن مستعدّون دائمًا لسماع مقترحاتكم بخصوص التطبيق، وسعداء بأي مشاركة أو مساهمة في تطويره، وبالتفاعل السريع مع أي مشكلة يواجهها المستخدم:
 
 - **وجدت مشكلة أو شيئًا غير واضح؟** [افتح بلاغًا (Issue)](https://github.com/alimwork85-web/hafaclip/issues/new) واذكر ما فعلت، وما توقعت، وما حدث (صورة الشاشة تساعد كثيرًا).
 - **عندك فكرة أو اقتراح؟** افتح بلاغًا واشرحه؛ كل فكرة تُقرأ، صغيرة كانت أو كبيرة.
