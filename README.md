@@ -174,6 +174,10 @@ Can be turned off from the tray icon, and capturing can be paused on demand.
 
 Version **4.0.0** moves from Electron to **Tauri 2 + Rust**, shrinking the Windows installer from ~100 MB to **~2 MB** (after an earlier 3.0.0 reduction from 107.8 MB to 99.7 MB) with much lower memory and disk footprint.
 
+<p align="center">
+  <img src="assets/size-chart.svg" alt="Installer 99.9 MB to 2.02 MB, installed 313 MB to 4.6 MB" width="640">
+</p>
+
 ## Privacy
 
 Your clipboard **never leaves your PC**. History is stored only in `%APPDATA%\edge-clipboard` (`items.json` plus an `images` folder), and the text in images is read locally by Windows. The only network request is a once-a-day check of the latest version number on GitHub, which sends nothing about you or your clipboard and can be turned off in Settings (**Tell me about new versions**). Uninstalling the app does not delete the data folder, so remove it yourself if you want the history gone.
