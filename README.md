@@ -19,6 +19,8 @@
 
 **HafaClip** (حافة, Arabic for *edge*; previously named Edge Clipboard) is a free, open-source clipboard manager for Windows built with **Tauri 2 & Rust**. It hides as a thin line on the edge of your screen; move the mouse there (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) and your clipboard history slides out. Everything stays on your computer.
 
+**New in 4.1.** Optional **Direct Auto-Paste** on click, **Quick Snippet Tags** (`#tag`) with instant filtering, **Smart Paste** transforms (clean tracking-free URLs, single-line cleanup, direct **OCR → Paste** from images), **Instant Offline QR Code** for sending text/links to your phone, **3 new themes** (OLED Black, Slate, Warm Paper), **Monospace** + custom Windows system font picker, **4 new handle colors** with a brighter copy glow, a cleaner **6-tab** bar with contextual file sub-filters, and a collapsible ignored-apps list.
+
 **New in 4.0.** Rewritten from Electron to native **Rust + Tauri 2**: the Windows installer drops from ~100 MB to **~2 MB**, using native Win32 clipboard APIs, native Windows WinRT OCR, and pure-Rust PDF export while keeping full compatibility with your existing history and settings in `%APPDATA%\edge-clipboard`.
 
 <p align="center">
@@ -63,7 +65,7 @@ Copies that KeePass, Bitwarden, 1Password and others mark as sensitive are never
 
 <img src="assets/features/tabs-en.svg" alt="Tabs by type" height="44">
 
-All, Files, Images, Videos, Audio, Docs, Text, Links and Emoji, each with its count.
+6 clean tabs (All, Text, Links, Images, Files, Emoji), each with its count, plus smart sub-filters inside Files (Docs, Videos, Audio).
 
 <img src="assets/features/history-en.svg" alt="History you control" height="44">
 
@@ -77,7 +79,7 @@ Paste straight into the app you were using, or just copy with a click.
 
 <img src="assets/features/paste-as-en.svg" alt="Paste as…" height="44">
 
-Western digits (٠١٢ → 012) or without Arabic diacritics, without changing the saved item.
+Clean tracking-free links, clean single-line text, Western digits (٠١٢ → 012) or without Arabic diacritics, extract & paste text from images (OCR), or show an offline QR code for your phone — without changing the saved item.
 
 <img src="assets/features/pictures-en.svg" alt="Pictures as files" height="44">
 
@@ -111,7 +113,7 @@ Follows Windows, or pick one, with right-to-left layout and Arabic-aware search 
 
 <img src="assets/features/customize-en.svg" alt="Make it yours" height="44">
 
-5 themes (Light, Dark, Ocean, Forest and Sand), 4 fonts (including Cairo, Tajawal and IBM Plex Sans Arabic), text size, density, panel width, open delay, and the handle's length, thickness and colour, with an optional second colour at its top and bottom.
+8 themes (Light, Dark, OLED Black, Slate, Warm Paper, Ocean, Forest and Sand), 4 built-in fonts plus any font installed on your Windows PC and Monospace for code/digits, text size, density, panel width, open delay, and the handle's length, thickness and 14 colours, with an optional second colour at its top and bottom.
 
 **New in 3.7.** A cleaner look (new icon, theme swatches, on/off switches, settings grouped in boxes, smoother motion) and an optional classic Naskh font for copied text (Settings → Copied text font).
 
@@ -219,6 +221,8 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 **حافة (HafaClip)**، واسمه السابق Edge Clipboard، مدير حافظة مجاني ومفتوح المصدر لنظام Windows مبني بـ **Tauri 2 وRust**. يختبئ كخط رفيع على حافة الشاشة؛ حرّك الفأرة إليه (أو اضغط <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) فينزلق لك سجل كل ما نسخته. كل شيء يبقى على جهازك.
 
+**جديد في 4.1.** **لصق مباشر عند النقر** (اختياري)، و**وسوم المقتطفات السريعة** (`#tag`) مع شريط تصفية، و**تحويلات اللصق الذكي** (تنظيف الروابط من رموز التتبع، وتنظيف الأسطر، واستخراج ولصق النص من الصور مباشرةً عبر OCR)، و**بطاقة QR فورية بلا شبكة** لنقل النصوص والروابط للجوال، و**3 سمات جديدة** (أسود OLED، أردوازي، ورقي دافئ)، وخط **أحادي للكود** مع اختيار أي خط مثبّت على جهازك، و**4 ألوان جديدة للمقبض** مع إضاءة نسخ أوضح، وتبسيط الشريط إلى **6 تبويبات** بفلاتر فرعية ذكية داخل الملفات، وطي قائمة البرامج المستثناة.
+
 **جديد في 4.0.** إعادة بناء كاملة من Electron إلى **Rust + Tauri 2** الأصلي: انخفض حجم مثبّت Windows من ~100 ميجابايت إلى **~2 ميجابايت**، مع استدعاءات Win32 أصلية للحافظة، وقراءة نصوص الصور عبر WinRT OCR، وتصدير PDF بـ Rust الخالص، مع الحفاظ على التوافق التام مع سجلك وإعداداتك في `%APPDATA%\edge-clipboard`.
 
 ### المزايا
@@ -259,7 +263,7 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 <img src="assets/features/tabs-ar.svg" alt="تبويبات حسب النوع" height="44">
 
-الكل، الملفات، الصور، الفيديو، الصوت، المستندات، النصوص، الروابط، الإيموجي، ولكل منها عدده.
+6 تبويبات واضحة (الكل، النصوص، الروابط، الصور، الملفات، الإيموجي) ولكل منها عدده، مع فلاتر فرعية ذكية داخل الملفات (المستندات، الفيديو، الصوت).
 
 <img src="assets/features/history-ar.svg" alt="سجل تتحكّم فيه" height="44">
 
@@ -273,7 +277,7 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 <img src="assets/features/paste-as-ar.svg" alt="لصق بعد تحويل" height="44">
 
-بأرقام غربية (٠١٢ ← 012) أو بدون تشكيل، دون تغيير العنصر المحفوظ.
+روابط نظيفة بلا تتبع، أو نص منظّف بسطر واحد، أو أرقام غربية (٠١٢ ← 012) أو بدون تشكيل، أو استخراج ولصق النص من الصور مباشرةً (OCR)، أو عرض رمز QR فوري بلا إنترنت لجوالك — دون تغيير العنصر المحفوظ.
 
 <img src="assets/features/pictures-ar.svg" alt="الصور كملفات" height="44">
 
@@ -307,7 +311,7 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 <img src="assets/features/customize-ar.svg" alt="اجعله على ذوقك" height="44">
 
-5 سمات (فاتح، داكن، محيط، غابة، رملي)، و4 خطوط (منها القاهرة وتجوال وIBM Plex Sans Arabic)، وحجم النص، والكثافة، وعرض اللوحة، ومهلة الفتح، وطول المقبض وسماكته ولونه، مع لون ثانٍ اختياري لأعلاه وأسفله.
+8 سمات (فاتح، داكن، أسود OLED، أردوازي، ورقي دافئ، محيط، غابة، رملي)، و4 خطوط مدمجة مع خط أحادي للكود وإمكانية اختيار أي خط مثبّت على جهازك، وحجم النص، والكثافة، وعرض اللوحة، ومهلة الفتح، وطول المقبض وسماكته و14 لونًا، مع لون ثانٍ اختياري لأعلاه وأسفله.
 
 **جديد في 3.7.** مظهر أنظف (أيقونة جديدة، ودوائر لاختيار السمة، ومفاتيح تشغيل وإيقاف، وإعدادات مجمّعة في صناديق، وحركة أنعم)، وخط نسخ كلاسيكي اختياري للنص المنسوخ (الإعدادات ← خط النص المنسوخ).
 

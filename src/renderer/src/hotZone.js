@@ -29,7 +29,11 @@ export const HANDLE_COLORS = {
   red: ['#fb7185', '#e11d48'],
   pink: ['#f9a8d4', '#ec4899'],
   black: ['#4b5563', '#111827'],
-  white: ['#ffffff', '#cbd5e1']
+  white: ['#ffffff', '#cbd5e1'],
+  teal: ['#2dd4bf', '#0f766e'],
+  cyan: ['#22d3ee', '#0284c7'],
+  gold: ['#fcd34d', '#b45309'],
+  crimson: ['#f43f5e', '#881337']
 }
 
 /**

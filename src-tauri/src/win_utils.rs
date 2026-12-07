@@ -9,8 +9,9 @@ use windows::Win32::Foundation::{
 };
 #[cfg(windows)]
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_DWORD,
+    RegCloseKey, RegDeleteValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_SZ,
+    RRF_RT_REG_DWORD,
 };
 #[cfg(windows)]
 use windows::Win32::System::Threading::CreateMutexW;
@@ -377,4 +378,116 @@ pub fn windows_version_label() -> String {
         }
     }
     format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+const FONT_STYLE_SUFFIXES: &[&str] = &[
+    "regular",
+    "bold",
+    "italic",
+    "light",
+    "medium",
+    "semibold",
+    "extrabold",
+    "black",
+    "thin",
+    "narrow",
+    "condensed",
+    "oblique",
+];
+
+fn clean_font_family(raw: &str) -> Vec<String> {
+    let base = match raw.rfind('(') {
+        Some(idx) if raw.trim_end().ends_with(')') => raw[..idx].trim(),
+        _ => raw.trim(),
+    };
+    base.split('&')
+        .filter_map(|part| {
+            let mut s = part.trim();
+            loop {
+                let lower = s.to_ascii_lowercase();
+                let mut stripped = false;
+                for suffix in FONT_STYLE_SUFFIXES {
+                    if let Some(rest) = lower.strip_suffix(suffix) {
+                        if rest.ends_with(char::is_whitespace) || rest.is_empty() {
+                            s = s[..rest.len()].trim_end();
+                            stripped = true;
+                            break;
+                        }
+                    }
+                }
+                if !stripped {
+                    break;
+                }
+            }
+            let s = s.trim();
+            (!s.is_empty()).then(|| s.to_string())
+        })
+        .collect()
+}
+
+/// Returns sorted, deduplicated font family names installed in Windows Registry.
+pub fn installed_system_fonts() -> Vec<String> {
+    let mut seen = std::collections::HashSet::<String>::new();
+    let mut out = Vec::new();
+    #[cfg(windows)]
+    unsafe {
+        let subkey = HSTRING::from(r"Software\Microsoft\Windows NT\CurrentVersion\Fonts");
+        for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(root, &subkey, Some(0), KEY_READ, &mut hkey).is_err() {
+                continue;
+            }
+            let mut index = 0u32;
+            loop {
+                let mut name_buf = [0u16; 260];
+                let mut name_len = name_buf.len() as u32;
+                let res = RegEnumValueW(
+                    hkey,
+                    index,
+                    Some(windows::core::PWSTR(name_buf.as_mut_ptr())),
+                    &mut name_len,
+                    None,
+                    None,
+                    None,
+                    None,
+                );
+                if res.is_err() {
+                    break;
+                }
+                let raw = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+                for fam in clean_font_family(&raw) {
+                    let key = fam.to_ascii_lowercase();
+                    if seen.insert(key) {
+                        out.push(fam);
+                    }
+                }
+                index += 1;
+            }
+            let _ = RegCloseKey(hkey);
+        }
+    }
+    out.sort_by_key(|a| a.to_ascii_lowercase());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_font_family_strips_format_and_style_suffixes() {
+        assert_eq!(
+            clean_font_family("Segoe UI Bold Italic (TrueType)"),
+            vec!["Segoe UI"]
+        );
+        assert_eq!(
+            clean_font_family("Cascadia Mono SemiBold (TrueType)"),
+            vec!["Cascadia Mono"]
+        );
+        assert_eq!(clean_font_family("Cairo Regular (OpenType)"), vec!["Cairo"]);
+        assert_eq!(
+            clean_font_family("Cambria & Cambria Math (TrueType)"),
+            vec!["Cambria", "Cambria Math"]
+        );
+    }
 }

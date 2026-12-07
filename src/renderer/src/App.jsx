@@ -4,13 +4,14 @@ import ItemCard from './ItemCard'
 import EmojiPanel from './EmojiPanel'
 import SettingsPanel, { FONTS, TEXT_FONTS } from './SettingsPanel'
 import TabStrip from './TabStrip'
-import { CATEGORIES, inCategory } from './categories'
+import { CATEGORIES, FILE_SUBCATEGORIES, inCategory } from './categories'
 import { normalize } from './normalize'
 import { resolveLang, t } from './i18n'
 import { fixLayout } from './layout'
 
 // `q` arrives already normalized.
 const matches = (item, q) => {
+  if (item.tag && normalize(item.tag).includes(q)) return true
   if (item.kind === 'text') return normalize(item.text).includes(q)
   if (item.kind === 'files') return item.files.some((f) => normalize(f).includes(q))
   if (item.kind === 'group') return normalize(item.name ?? '').includes(q) || item.parts.some((p) => matches(p, q))
@@ -29,6 +30,7 @@ export default function App() {
   const [items, setItems] = useState([])
   // The image shown large beside the panel (magnifier button or Space); the window widens to hold it.
   const [previewId, setPreviewId] = useState(null)
+  const [qrState, setQrState] = useState(null)
   // Only a just-copied item plays the entry animation, not cards remounted by a tab switch or a search.
   const [freshIds, setFreshIds] = useState(() => new Set())
   const newestSeen = useRef(Infinity) // Infinity until the first load, so nothing animates on start
@@ -43,6 +45,8 @@ export default function App() {
   const [dropping, setDropping] = useState(false)
   const [selected, setSelected] = useState([])
   const [tab, setTab] = useState('all')
+  const [fileFilter, setFileFilter] = useState(null)
+  const [activeTag, setActiveTag] = useState(null)
   // Back to top: a round button that shows while the list scrolls down past 300px and hides 1.2s after scrolling
   // stops (not while the cursor is on it).
   const listRef = useRef(null)
@@ -61,7 +65,11 @@ export default function App() {
     lastTop.current = y
     hideToTopSoon()
   }
-  useEffect(() => setToTop(false), [tab])
+  useEffect(() => {
+    setToTop(false)
+    setFileFilter(null)
+    setActiveTag(null)
+  }, [tab])
   // Only one card is opened with "More" at a time; opening another closes it.
   const [expandedId, setExpandedId] = useState(null)
   // Collapsing pinned items is a per-device view preference; storage may be unavailable, so default to open.
@@ -214,6 +222,7 @@ export default function App() {
   // Chromium sends when the window shrinks on the right edge; a real exit is caught by the main process's cursor check.
   const leaveTo = (other) => (e) => e.relatedTarget?.closest?.(other) || e.clientX < 0 || e.clientX >= innerWidth || collapse()
   const previewItem = expanded ? items.find((i) => i.id === previewId && i.kind === 'image') : undefined
+  const sideOpen = !!previewItem || !!qrState
   useEffect(() => window.panel.setInteractive(expanded), [expanded])
   // Any box that scrolls gets .scrolling until 800ms after its last scroll, which is when its scrollbar shows.
   useEffect(() => {
@@ -230,10 +239,12 @@ export default function App() {
   }, [])
   closedNow.current = !expanded
   useEffect(() => {
-    if (!expanded) setPreviewId(null)
-    else setSweep(0)
+    if (!expanded) {
+      setPreviewId(null)
+      setQrState(null)
+    } else setSweep(0)
   }, [expanded])
-  useEffect(() => window.panel.setPreview(!!previewItem), [!!previewItem])
+  useEffect(() => window.panel.setPreview(sideOpen), [sideOpen])
 
   // Pinned: the panel stays open until the pin is clicked again; any real close (Esc, shortcut, edge change) unpins it.
   // Not saved, so every start begins unpinned.
@@ -258,12 +269,14 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement
     root.dataset.density = settings.density ?? 'comfortable'
-    root.style.setProperty('--font', FONTS[settings.font] ?? FONTS.system)
+    const presetFont = FONTS[settings.font] ?? FONTS.system
+    const activeFont = settings.customFont ? `'${settings.customFont}', ${presetFont}` : presetFont
+    root.style.setProperty('--font', activeFont)
     root.style.setProperty('--text-font', TEXT_FONTS[settings.textFont] ?? 'inherit')
     root.style.setProperty('--zoom', { small: 0.9, large: 1.12 }[settings.textSize] ?? 1)
     root.style.setProperty('--panel-w', `${PANEL_WIDTHS[settings.panelWidth] ?? PANEL_WIDTHS.medium}px`)
     root.style.setProperty('--panel-gap', panelGap(settings.panelHeight, settings.handleLength))
-  }, [settings.density, settings.font, settings.textFont, settings.textSize, settings.panelWidth, settings.panelHeight, settings.handleLength])
+  }, [settings.density, settings.font, settings.customFont, settings.textFont, settings.textSize, settings.panelWidth, settings.panelHeight, settings.handleLength])
 
   // Keyboard: Esc closes, Alt+1…9 pastes the card given that number (in any tab, search or not), and typing anywhere in a list goes to the search box.
   const searchRef = useRef(null)
@@ -271,7 +284,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e) => {
       // Esc and Space close an open image preview first; Space on a focused image card opens it.
-      if (e.key === 'Escape') return keys.current.previewOpen ? setPreviewId(null) : setExpanded(false)
+      if (e.key === 'Escape') return keys.current.previewOpen ? (setPreviewId(null), setQrState(null)) : setExpanded(false)
       const { items, paste, inList } = keys.current
       if (e.key === ' ' && !e.target.closest?.('input, textarea')) {
         const card = document.activeElement?.closest?.('.card.kind-image')
@@ -408,6 +421,23 @@ export default function App() {
     }
   }
 
+  const pasteOcr = async (item) => {
+    collapse()
+    const r = await window.panel.pasteOcr(item.id)
+    if (!r.ok) {
+      setExpanded(true)
+      setToast({ text: tr(r.error), tone: 'error' })
+    }
+  }
+
+  const showQr = async (item) => {
+    setPreviewId(null)
+    if (qrState?.id === item.id) return setQrState(null)
+    const r = await window.panel.qrSvg(item.text)
+    if (r.ok) setQrState({ id: item.id, svg: r.svg, text: item.text })
+    else setToast({ text: tr(r.error), tone: 'error' })
+  }
+
   const fileAction = async (item, action) => {
     const r = await window.panel.fileAction(item.id, action)
     if (!r.ok) setToast({ text: tr(r.error), tone: 'error' })
@@ -428,12 +458,17 @@ export default function App() {
   }
 
   const q = normalize(query.trim())
-  const visible = items.filter((i) => inCategory(i, tab) && (!q || matches(i, q)))
+  const fileSubtabs = tab === 'files' ? FILE_SUBCATEGORIES.filter((sub) => items.some((i) => inCategory(i, sub))) : []
+  const currentFileFilter = fileFilter && fileSubtabs.includes(fileFilter) ? fileFilter : null
+  const activeCat = currentFileFilter ?? tab
+  const tags = [...new Set(items.filter((i) => inCategory(i, activeCat) && i.tag).map((i) => i.tag))]
+  const currentTag = activeTag && tags.includes(activeTag) ? activeTag : null
+  const visible = items.filter((i) => inCategory(i, activeCat) && (!currentTag || i.tag === currentTag) && (!q || matches(i, q)))
   // Numbered cards lead the pinned section in number order; the rest keep their order.
   const pinned = visible.filter((i) => i.pinned).sort((a, b) => (a.slot ?? 10) - (b.slot ?? 10))
   const recent = visible.filter((i) => !i.pinned)
   const inList = tab !== 'settings' && tab !== 'emoji' && !selected.length
-  keys.current = { items, paste, inList, previewOpen: !!previewItem }
+  keys.current = { items, paste, inList, previewOpen: sideOpen }
   // Which card holds each Alt+N number, for the number menu on every card.
   const slots = Object.fromEntries(items.filter((i) => i.slot).map((i) => [i.slot, i]))
   // Items per tab (pinned included); while searching, the open tab shows "matches of total".
@@ -470,14 +505,19 @@ export default function App() {
       fresh={freshIds.has(item.id)}
       onCopiedPart={() => setToast({ text: tr('copiedPart'), tone: 'ok' })}
       onToggleExpand={() => setExpandedId(expandedId === item.id ? null : item.id)}
-      onClick={(e) => (groupsOn && (e.ctrlKey || selected.length) ? toggleSelect(item.id) : copy(item))}
+      onClick={(e) => (groupsOn && (e.ctrlKey || selected.length) ? toggleSelect(item.id) : settings.pasteOnClick ? paste(item) : copy(item))}
+      pasteOnClick={!!settings.pasteOnClick}
+      onSetTag={(tag) => window.panel.setTag(item.id, tag)}
+      onFilterTag={(tag) => setActiveTag((cur) => (cur === tag ? null : tag))}
       groupsOn={groupsOn}
       onSplit={() => window.panel.splitItem(item.id)}
       onFixLayout={() => fixItemLayout(item)}
       onPasteAs={(convert) => pasteAs(item, convert)}
       onPasteConverted={(mode) => pasteConverted(item, mode)}
+      onPasteOcr={() => pasteOcr(item)}
+      onQr={() => showQr(item)}
       onFileAction={(a) => fileAction(item, a)}
-      onPreview={() => setPreviewId(previewId === item.id ? null : item.id)}
+      onPreview={() => (setQrState(null), setPreviewId(previewId === item.id ? null : item.id))}
       onPaste={() => paste(item)}
       onPastePart={async (partId) => {
         collapse()
@@ -603,6 +643,34 @@ export default function App() {
           </button>
         </div>
         )}
+        {tab === 'files' && fileSubtabs.length > 0 && !selected.length && (
+          <div className="tag-bar" role="toolbar" aria-label={tr('cat.files')}>
+            <button className={!currentFileFilter ? 'active' : ''} onClick={() => setFileFilter(null)}>
+              {tr('allTags')}
+            </button>
+            {fileSubtabs.map((sub) => (
+              <button
+                key={sub}
+                className={currentFileFilter === sub ? 'active' : ''}
+                onClick={() => setFileFilter(currentFileFilter === sub ? null : sub)}
+              >
+                {tr(`cat.${sub}`)} · {items.filter((i) => inCategory(i, sub)).length}
+              </button>
+            ))}
+          </div>
+        )}
+        {tags.length > 0 && !selected.length && (
+          <div className="tag-bar" role="toolbar" aria-label={tr('tagItem')}>
+            <button className={!currentTag ? 'active' : ''} onClick={() => setActiveTag(null)}>
+              {tr('allTags')}
+            </button>
+            {tags.map((tag) => (
+              <button key={tag} dir="auto" className={currentTag === tag ? 'active' : ''} onClick={() => setActiveTag(currentTag === tag ? null : tag)}>
+                #{tag}
+              </button>
+            ))}
+          </div>
+        )}
         {visible.length ? (
           <ul
             ref={listRef}
@@ -688,6 +756,18 @@ export default function App() {
               <span dir="ltr">{previewItem.width}×{previewItem.height}</span>
               <button className="primary" onClick={() => copy(previewItem)}>{tr('copy')}</button>
               <button onClick={() => setPreviewId(null)}>{tr('close')}</button>
+            </figcaption>
+          </figure>
+        </div>
+      )}
+      {!previewItem && qrState && (
+        <div className="preview" onClick={() => setQrState(null)} onMouseLeave={leaveTo('.panel')}>
+          <figure className="preview-card qr-card" onClick={(e) => e.stopPropagation()}>
+            <div className="qr-box" dangerouslySetInnerHTML={{ __html: qrState.svg }} />
+            <p className="qr-text" dir="auto">{qrState.text}</p>
+            <figcaption className="selection-bar preview-bar">
+              <span>{tr('qrHint')}</span>
+              <button onClick={() => setQrState(null)}>{tr('close')}</button>
             </figcaption>
           </figure>
         </div>

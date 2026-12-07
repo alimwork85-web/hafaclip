@@ -419,6 +419,12 @@ pub fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, String> {
     Ok(dib)
 }
 
+const SELF_APPS: &[&str] = &["hafaclip.exe", "msedgewebview2.exe"];
+
+fn normalize_source_app(app: Option<String>) -> Option<String> {
+    app.filter(|a| !SELF_APPS.iter().any(|s| a.eq_ignore_ascii_case(s)))
+}
+
 #[derive(Clone)]
 pub struct CapturePolicy {
     pub capture_text: bool,
@@ -447,6 +453,7 @@ pub fn read_clipboard(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome 
     {
         return ReadOutcome::EmptyOrIgnored;
     }
+    let app = normalize_source_app(app);
 
     let id = Uuid::new_v4().to_string();
     let created_at = now_ms();
@@ -466,6 +473,7 @@ pub fn read_clipboard(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome 
                     pinned: false,
                     slot: None,
                     app,
+                    tag: None,
                     data: ItemData::Files { files },
                 });
             }
@@ -487,6 +495,7 @@ pub fn read_clipboard(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome 
                 pinned: false,
                 slot: None,
                 app,
+                tag: None,
                 data: ItemData::Text { text },
             });
         }
@@ -523,6 +532,7 @@ pub fn read_clipboard(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome 
                 pinned: false,
                 slot: None,
                 app,
+                tag: None,
                 data: ItemData::Image {
                     image: file,
                     width,
@@ -897,5 +907,17 @@ mod tests {
         let dib2 = png_to_dib(&png).unwrap();
         let (_png2, w2, h2) = dib_to_png(&dib2).unwrap();
         assert_eq!((w2, h2), (3, 2));
+    }
+
+    #[test]
+    fn normalize_source_app_strips_self_apps() {
+        assert_eq!(normalize_source_app(Some("hafaclip.exe".into())), None);
+        assert_eq!(normalize_source_app(Some("msedgewebview2.exe".into())), None);
+        assert_eq!(normalize_source_app(Some("HafaClip.exe".into())), None);
+        assert_eq!(
+            normalize_source_app(Some("chrome.exe".into())).as_deref(),
+            Some("chrome.exe")
+        );
+        assert_eq!(normalize_source_app(None), None);
     }
 }

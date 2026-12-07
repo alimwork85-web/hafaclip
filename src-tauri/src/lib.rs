@@ -8,6 +8,7 @@ mod icon_art;
 mod image_meta;
 mod ocr;
 mod pdf;
+mod qr;
 mod store;
 mod tray;
 mod types;
@@ -44,9 +45,9 @@ use uuid::Uuid;
 use version::fetch_latest_update;
 use win_utils::{
     apply_launch_at_login, cursor_and_logical_bounds, data_dir, install_noactivate_guard,
-    is_windows_dark_mode, open_path_in_shell, open_terminal_in, place_window,
-    set_window_focusable, show_in_folder, system_locale, window_hwnd, windows_version_label,
-    SingleInstanceGuard,
+    installed_system_fonts, is_windows_dark_mode, open_path_in_shell, open_terminal_in,
+    place_window, set_window_focusable, show_in_folder, system_locale, window_hwnd,
+    windows_version_label, SingleInstanceGuard,
 };
 
 const RELEASES_URL: &str = "https://github.com/alimwork85-web/hafaclip/releases/latest";
@@ -410,6 +411,11 @@ fn ocr_languages() -> Vec<String> {
 }
 
 #[tauri::command]
+fn system_fonts() -> Vec<String> {
+    installed_system_fonts()
+}
+
+#[tauri::command]
 fn update_get(state: tauri::State<AppState>) -> Option<String> {
     state.update_version.lock().unwrap().clone()
 }
@@ -487,7 +493,10 @@ fn app_diagnostics(app: AppHandle, win: WebviewWindow, state: tauri::State<AppSt
     .join("\r\n");
 
     match write_text(&report) {
-        Ok(()) => ActionResult::ok(),
+        Ok(()) => {
+            state.watcher.skip_current();
+            ActionResult::ok()
+        }
         Err(e) => ActionResult::err(e),
     }
 }
@@ -568,6 +577,12 @@ fn items_slot(app: AppHandle, state: tauri::State<AppState>, id: String, slot: O
 }
 
 #[tauri::command]
+fn items_tag(app: AppHandle, state: tauri::State<AppState>, id: String, tag: String) {
+    let items = state.store.set_tag(&id, &tag);
+    push_items(&app, &items);
+}
+
+#[tauri::command]
 fn items_delete(app: AppHandle, state: tauri::State<AppState>, id: String) {
     let items = state.store.remove(&id);
     push_items(&app, &items);
@@ -599,6 +614,77 @@ async fn text_paste(app: AppHandle, text: String) -> ActionResult {
     ActionResult::ok()
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+struct QrResult {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    svg: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[tauri::command]
+fn qr_svg(text: String) -> QrResult {
+    match qr::text_to_qr_svg(&text) {
+        Ok(svg) => QrResult {
+            ok: true,
+            svg: Some(svg),
+            error: None,
+        },
+        Err(error) => QrResult {
+            ok: false,
+            svg: None,
+            error: Some(error),
+        },
+    }
+}
+
+#[tauri::command]
+async fn items_paste_ocr(app: AppHandle, id: String) -> ActionResult {
+    let state = app.state::<AppState>();
+    let Some(item) = state.store.find_item(&id) else {
+        return ActionResult::err("Item not found");
+    };
+    let ItemData::Image {
+        image, ocr_text, ..
+    } = item.data
+    else {
+        return ActionResult::err("Item not found");
+    };
+
+    let existing = ocr_text.filter(|t| !t.trim().is_empty());
+    let text = match existing {
+        Some(t) => t,
+        None => {
+            let img_path = state.store.images_dir().join(&image);
+            let extracted = tauri::async_runtime::spawn_blocking(move || {
+                shared_ocr()
+                    .get_or_init(OcrWorker::start)
+                    .recognize_sync(img_path)
+            })
+            .await
+            .ok()
+            .flatten()
+            .filter(|t| !t.trim().is_empty());
+
+            let Some(extracted) = extracted else {
+                return ActionResult::err("No text found in image");
+            };
+            if state.store.set_image_text(&image, &extracted) {
+                push_items(&app, &state.store.get_items());
+            }
+            extracted
+        }
+    };
+
+    if let Err(err) = write_text(&text) {
+        return ActionResult::err(err);
+    }
+    state.watcher.skip_current();
+    paste_back(&app).await;
+    ActionResult::ok()
+}
+
 #[tauri::command]
 async fn items_paste_converted(app: AppHandle, id: String, mode: String) -> ActionResult {
     let state = app.state::<AppState>();
@@ -621,6 +707,7 @@ async fn items_paste_converted(app: AppHandle, id: String, mode: String) -> Acti
         pinned: false,
         slot: None,
         app: None,
+        tag: None,
         data: ItemData::Files { files },
     };
     if let Err(err) = write_item(&synthetic, &state.store.images_dir()) {
@@ -724,6 +811,7 @@ fn items_drop(
                 pinned: false,
                 slot: None,
                 app: None,
+                tag: None,
                 data: ItemData::Text { text },
             }
         })
@@ -1018,6 +1106,7 @@ pub fn run() {
             shortcut_set,
             items_get,
             ocr_languages,
+            system_fonts,
             update_get,
             update_open,
             data_open,
@@ -1030,9 +1119,12 @@ pub fn run() {
             items_rename,
             items_pin,
             items_slot,
+            items_tag,
             items_delete,
             emoji_paste,
             text_paste,
+            qr_svg,
+            items_paste_ocr,
             items_paste_converted,
             files_action,
             items_merge,

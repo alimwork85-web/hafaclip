@@ -1,6 +1,6 @@
 use crate::history::{
     add_item, assign_slot, clear_unpinned, extract_part, merge_items, pin_item, prune_items,
-    split_item, HISTORY_LIMIT,
+    set_tag, split_item, HISTORY_LIMIT,
 };
 use crate::types::{HistoryItem, ItemData};
 use std::fs::{self, OpenOptions};
@@ -234,6 +234,14 @@ impl HistoryStore {
         let mut guard = self.inner.0.lock().unwrap();
         let old = std::mem::take(&mut guard.items);
         let next = assign_slot(old, id, slot);
+        self.commit(&mut guard, next, Vec::new());
+        guard.items.clone()
+    }
+
+    pub fn set_tag(&self, id: &str, tag: &str) -> Vec<HistoryItem> {
+        let mut guard = self.inner.0.lock().unwrap();
+        let old = std::mem::take(&mut guard.items);
+        let next = set_tag(old, id, tag);
         self.commit(&mut guard, next, Vec::new());
         guard.items.clone()
     }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
-import { removeDiacritics, westernDigits } from './normalize'
+import { cleanUrl, cleanWhitespace, removeDiacritics, westernDigits } from './normalize'
 
 const timeAgo = (lang, ms) => {
   const s = Math.round((Date.now() - ms) / 1000)
@@ -27,6 +27,8 @@ const ICONS = {
   swap: 'M4 8h15l-4-4M20 16H5l4 4',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   rename: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM14 19h2v2h-2zM19 14h2v2h-2z',
+  tag: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01',
   extract: 'M14 4h6v6M20 4l-8 8M10 5H5v14h14v-5',
   hash: 'M4 9h16M4 15h16M10 3L8 21M16 3l-2 18',
   file: 'M14 3H6v18h12V7zM14 3v4h4',
@@ -49,7 +51,12 @@ const plainText = (item) =>
 const FILES_SHOWN = 3
 
 // "Paste as" choices for text cards; each pastes a converted copy and leaves the item itself unchanged.
-const PASTE_AS = { pasteWesternDigits: westernDigits, pasteNoDiacritics: removeDiacritics }
+const PASTE_AS = {
+  pasteCleanUrl: cleanUrl,
+  pasteCleanText: cleanWhitespace,
+  pasteWesternDigits: westernDigits,
+  pasteNoDiacritics: removeDiacritics
+}
 // "Paste as" choices for images and image files; each pastes a converted file copy (label key -> mode).
 const IMAGE_AS = { pastePngFile: 'png', pasteJpgFile: 'jpg' }
 const FILES_AS = { pasteNoMetadata: 'clean' }
@@ -106,7 +113,7 @@ const label = (lang, item) =>
         ? `⁦${item.width}×${item.height}⁩` // left-to-right isolate: width stays first in the Arabic interface
         : t(lang, 'charsLabel', item.text.length)
 
-export default function ItemCard({ lang, number, item, selected, dropTarget, expanded, fresh, onToggleExpand, onCopiedPart, onClick, onPaste, onPastePart, onExtractPart, onRename, groupsOn = true, slots = {}, onSetSlot, onPin, onDelete, onSplit, onDragOut, onFixLayout, onPasteAs, onPasteConverted, onFileAction, onPreview }) {
+export default function ItemCard({ lang, number, item, selected, dropTarget, expanded, fresh, pasteOnClick = false, onToggleExpand, onCopiedPart, onClick, onPaste, onPastePart, onExtractPart, onRename, groupsOn = true, slots = {}, onSetSlot, onSetTag, onFilterTag, onPin, onDelete, onSplit, onDragOut, onFixLayout, onPasteAs, onPasteConverted, onPasteOcr, onQr, onFileAction, onPreview }) {
   // Buttons inside the card must not also trigger the card's own click action.
   const action = (fn) => (e) => {
     e.stopPropagation()
@@ -149,13 +156,24 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
   }
   const startNaming = () => ((namingDone.current = false), setNaming(item.name ?? ''))
 
+  // Tagging a snippet happens in place; null when not editing.
+  const [tagging, setTagging] = useState(null)
+  const taggingDone = useRef(false)
+  const finishTagging = (save) => {
+    if (taggingDone.current) return
+    taggingDone.current = true
+    if (save) onSetTag?.(tagging)
+    setTagging(null)
+  }
+  const startTagging = () => ((taggingDone.current = false), setTagging(item.tag ?? ''))
+
   // Text cards are selectable, so a press-and-drag selects text; the grip in the footer drags the card instead.
   const isText = item.kind === 'text'
   // Menu entries for non-text cards: [label key, what it does].
   const conv = (map) => Object.entries(map).map(([key, mode]) => [key, () => onPasteConverted(mode)])
   const menuEntries =
     item.kind === 'image'
-      ? conv(IMAGE_AS)
+      ? [['pasteImageText', () => onPasteOcr?.()], ...conv(IMAGE_AS)]
       : item.kind === 'files'
         ? [...(item.files.some(cleanable) ? conv(FILES_AS) : []), ...Object.entries(FILE_ACTIONS).map(([key, a]) => [key, () => onFileAction(a)])]
         : item.kind === 'group' && item.parts.some((p) => p.kind === 'image' || (p.kind === 'files' && p.files.some(cleanable)))
@@ -226,11 +244,11 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      title={t(lang, isText ? 'textCardTitle' : 'cardTitle')}
+      title={t(lang, pasteOnClick ? (isText ? 'textCardTitlePaste' : 'cardTitlePaste') : (isText ? 'textCardTitle' : 'cardTitle'))}
       // Finishing a text selection also fires a click; that must not copy the whole card.
       onClick={(e) => !selectionInside() && onClick(e)}
       onMouseLeave={() => (closeMenu(), closeSlotMenu())}
-      draggable={!isText && naming === null}
+      draggable={!isText && naming === null && tagging === null}
       onDragStart={isText ? undefined : startDrag}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onPaste()
@@ -265,6 +283,31 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
         />
       ) : (
         item.name && <p className="group-name" dir="auto">{item.name}</p>
+      )}
+      {tagging !== null ? (
+        <input
+          className="tag-input"
+          dir="auto"
+          autoFocus
+          maxLength={24}
+          value={tagging}
+          placeholder={t(lang, 'tagPlaceholder')}
+          aria-label={t(lang, 'tagItem')}
+          onChange={(e) => setTagging(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') finishTagging(true)
+            else if (e.key === 'Escape') finishTagging(false)
+          }}
+          onBlur={() => finishTagging(true)}
+        />
+      ) : (
+        item.tag && (
+          <button className="tag-badge" dir="auto" title={t(lang, 'tagItem')} onClick={action(() => onFilterTag?.(item.tag))}>
+            #{item.tag}
+          </button>
+        )
       )}
       <Preview lang={lang} item={item} expanded={expanded} onPastePart={item.kind === 'group' && groupsOn ? onPastePart : undefined} onExtractPart={onExtractPart} />
       {expandable && (
@@ -314,6 +357,9 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
           {(isText || convertAs) && (
             <button title={t(lang, item.kind === 'files' ? 'moreActions' : 'pasteAs')} aria-label={t(lang, item.kind === 'files' ? 'moreActions' : 'pasteAs')} aria-haspopup="menu" aria-expanded={menuOpen} onClick={action(() => (closeSlotMenu(), menuOpen ? closeMenu() : setMenuOpen(true)))}><Icon d={ICONS.more} /></button>
           )}
+          {isText && onQr && (
+            <button title={t(lang, 'qrCode')} aria-label={t(lang, 'qrCode')} onClick={action(onQr)}><Icon d={ICONS.qr} /></button>
+          )}
           {isText && (
             <button title={t(lang, 'fixLayoutTitle')} aria-label={t(lang, 'fixLayout')} onClick={action(onFixLayout)}><Icon d={ICONS.swap} /></button>
           )}
@@ -323,6 +369,7 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
           {item.kind === 'group' && (
             <button title={t(lang, 'splitTitle')} aria-label={t(lang, 'split')} onClick={action(onSplit)}><Icon d={ICONS.split} /></button>
           )}
+          <button title={t(lang, 'tagItem')} aria-label={t(lang, 'tagItem')} className={item.tag ? 'on' : ''} onClick={action(startTagging)}><Icon d={ICONS.tag} /></button>
           <button title={t(lang, 'slotTitle')} aria-label={t(lang, 'slotTitle')} aria-haspopup="menu" aria-expanded={slotMenu} className={item.slot ? 'on' : ''} onClick={action(() => (closeMenu(), slotMenu ? closeSlotMenu() : setSlotMenu(true)))}><Icon d={ICONS.hash} /></button>
           <button title={t(lang, item.pinned ? 'unpin' : 'pinTitle')} aria-label={t(lang, item.pinned ? 'unpin' : 'pin')} aria-pressed={item.pinned} className={item.pinned ? 'on' : ''} onClick={action(onPin)}><Icon d={ICONS.pin} /></button>
           <button title={t(lang, 'delete')} aria-label={t(lang, 'delete')} className="danger" onClick={action(remove)}><Icon d={ICONS.trash} /></button>

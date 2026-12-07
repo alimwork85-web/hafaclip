@@ -81,6 +81,14 @@ impl OcrWorker {
         let _ = self.tx.send(OcrRequest::Recognize(path, Box::new(cb)));
     }
 
+    pub fn recognize_sync(&self, path: PathBuf) -> Option<String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.read_image_text(path, move |res| {
+            let _ = reply_tx.send(res);
+        });
+        reply_rx.recv().ok().flatten()
+    }
+
     pub fn stop(&self) {
         let _ = self.tx.send(OcrRequest::Shutdown);
     }
