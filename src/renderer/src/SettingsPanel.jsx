@@ -9,13 +9,19 @@ const DELAYS = { 0: 'instant', 300: 'short', 600: 'long' }
 const THEME_PREVIEW = {
   light: ['rgb(248, 249, 252)', 'var(--win-accent-light, #0f766e)'],
   dark: ['rgb(22, 24, 31)', 'var(--win-accent-dark, #2dd4bf)'],
+  oled: ['#000000', 'var(--win-accent-dark, #2dd4bf)'],
+  slate: ['rgb(26, 32, 44)', '#818cf8'],
+  paper: ['rgb(250, 248, 244)', '#2563eb'],
   ocean: ['rgb(12, 27, 42)', '#38bdf8'],
   forest: ['rgb(14, 30, 24)', '#34d399'],
   sand: ['rgb(250, 245, 236)', '#c2410c']
 }
 // The font names show in their own font, so the choice previews itself.
 // The font of copied text in cards; 'interface' follows the Font setting.
-export const TEXT_FONTS = { naskh: "'Noto Naskh Arabic', var(--font)" }
+export const TEXT_FONTS = {
+  naskh: "'Noto Naskh Arabic', var(--font)",
+  mono: "'Cascadia Mono', 'Consolas', var(--font)"
+}
 export const FONTS = {
   system: "'Segoe UI Variable', 'Segoe UI', sans-serif",
   plex: "'IBM Plex Sans Arabic', 'Segoe UI', sans-serif",
@@ -117,6 +123,7 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
   // Lowering the history limit or turning on auto-delete removes items, so it takes a second click.
   const [pending, setPending] = useState(null)
   const [diagCopied, setDiagCopied] = useState(false)
+  const [appsOpen, setAppsOpen] = useState(false)
   const pickHistoryRule = (key, value) => {
     const next = { historyLimit: settings.historyLimit, autoDeleteDays: settings.autoDeleteDays, [key]: value }
     const count = pruneItems(items, next.historyLimit, next.autoDeleteDays).evicted.length
@@ -129,12 +136,25 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
   )
   const capture = { captureText: 'cat.text', captureImages: 'cat.images', captureFiles: 'cat.files' }
   const [ocrLanguages, setOcrLanguages] = useState(null)
+  const [systemFonts, setSystemFonts] = useState([])
+  const [fontDraft, setFontDraft] = useState(settings.customFont ?? '')
+  useEffect(() => {
+    setFontDraft(settings.customFont ?? '')
+  }, [settings.customFont])
   useEffect(() => {
     window.panel.ocrLanguages?.().then(setOcrLanguages)
+    window.panel.systemFonts?.().then((list) => Array.isArray(list) && setSystemFonts(list))
   }, [])
+  const commitCustomFont = (value) => {
+    const clean = value.trim()
+    if (clean !== (settings.customFont ?? '')) onChange({ customFont: clean })
+  }
   // Programs seen in the history plus the ignored ones (which no longer appear in it); a click toggles ignoring.
   const ignored = settings.ignoredApps ?? []
-  const knownApps = [...new Set([...ignored, ...items.map((i) => i.app).filter(Boolean)])].sort()
+  const hiddenApps = new Set(['hafaclip.exe', 'msedgewebview2.exe'])
+  const knownApps = [...new Set([...ignored, ...items.map((i) => i.app).filter(Boolean)])]
+    .filter((a) => !hiddenApps.has(a.toLowerCase()) || ignored.includes(a))
+    .sort()
   const toggleApp = (a) => onChange({ ignoredApps: ignored.includes(a) ? ignored.filter((x) => x !== a) : [...ignored, a] })
 
   return (
@@ -146,6 +166,7 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
         <Choice lang={lang} label={t(lang, 'screenEdge')} value={settings.edge} options={['left', 'right']} onPick={(edge) => onChange({ edge })} />
         {settings.shortcut && <ShortcutSetting lang={lang} shortcut={settings.shortcut} />}
         {choice('openDelay', [0, 300, 600], { labelOf: (o) => t(lang, `opt.${DELAYS[o]}`) })}
+        <Toggle label={t(lang, 'pasteOnClick')} on={!!settings.pasteOnClick} onFlip={(v) => onChange({ pasteOnClick: v })} />
       </section>
 
       <div className="group">{t(lang, 'appearance')}</div>
@@ -168,7 +189,52 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
           </div>
         </div>
         {choice('font', Object.keys(FONTS), { styleOf: (o) => ({ fontFamily: FONTS[o] }) })}
-        {choice('textFont', ['interface', 'naskh'], { styleOf: (o) => (o === 'naskh' ? { fontFamily: TEXT_FONTS.naskh } : undefined) })}
+        {choice('textFont', ['interface', 'naskh', 'mono'], { styleOf: (o) => (TEXT_FONTS[o] ? { fontFamily: TEXT_FONTS[o] } : undefined) })}
+        <div className="setting">
+          <span className="setting-label">{t(lang, 'customFont')}</span>
+          <div className="custom-font-row">
+            <input
+              className="custom-font-input"
+              list="system-fonts-list"
+              dir="auto"
+              maxLength={80}
+              value={fontDraft}
+              placeholder={t(lang, 'customFontPlaceholder')}
+              aria-label={t(lang, 'customFont')}
+              onChange={(e) => {
+                const v = e.target.value
+                setFontDraft(v)
+                if (v === '' || systemFonts.includes(v)) commitCustomFont(v)
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation()
+                if (e.key === 'Enter') {
+                  commitCustomFont(fontDraft)
+                  e.currentTarget.blur()
+                } else if (e.key === 'Escape') {
+                  setFontDraft(settings.customFont ?? '')
+                  e.currentTarget.blur()
+                }
+              }}
+              onBlur={() => commitCustomFont(fontDraft)}
+            />
+            {settings.customFont && (
+              <button
+                className="custom-font-clear"
+                title={t(lang, 'clearCustomFont')}
+                aria-label={t(lang, 'clearCustomFont')}
+                onClick={() => (setFontDraft(''), onChange({ customFont: '' }))}
+              >
+                ×
+              </button>
+            )}
+            <datalist id="system-fonts-list">
+              {systemFonts.map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
+          </div>
+        </div>
         {choice('textSize', ['small', 'medium', 'large'])}
         {choice('density', ['compact', 'comfortable'])}
         {choice('panelWidth', Object.keys(PANEL_WIDTHS))}
@@ -247,16 +313,26 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
         {settings.groups === false && <p className="settings-note info">{t(lang, 'groupsOffHint')}</p>}
         {settings.searchImageText !== false && ocrLanguages && !ocrLanguages.some((l) => l.startsWith('ar')) && <p className="settings-note info">{t(lang, 'ocrNoArabic')}</p>}
         <div className="setting">
-          <span className="setting-label">{t(lang, 'ignoreApps')}</span>
-          <div className="app-chips" role="group" aria-label={t(lang, 'ignoreApps')}>
-            {knownApps.map((a) => (
-              <button key={a} dir="ltr" className={ignored.includes(a) ? 'active' : ''} aria-pressed={ignored.includes(a)} onClick={() => toggleApp(a)}>
-                {a.replace(/\.exe$/, '')}
-              </button>
-            ))}
-          </div>
+          <button className="setting-toggle" aria-expanded={appsOpen} onClick={() => setAppsOpen((v) => !v)}>
+            <span>
+              {t(lang, 'ignoreApps')}
+              {ignored.length > 0 ? ` · ${ignored.length}` : ''}
+            </span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          {appsOpen && (
+            <div className="app-chips" role="group" aria-label={t(lang, 'ignoreApps')}>
+              {knownApps.map((a) => (
+                <button key={a} dir="ltr" className={ignored.includes(a) ? 'active' : ''} aria-pressed={ignored.includes(a)} onClick={() => toggleApp(a)}>
+                  {a.replace(/\.exe$/, '')}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <p className="settings-note info">{t(lang, knownApps.length ? 'ignoreAppsHint' : 'ignoreAppsEmpty')}</p>
+        {appsOpen && <p className="settings-note info">{t(lang, knownApps.length ? 'ignoreAppsHint' : 'ignoreAppsEmpty')}</p>}
         <div className="setting">
           <span className="setting-label">{t(lang, 'dataFolder')}</span>
           <button className="link-button" onClick={() => window.panel.openDataFolder()}>{t(lang, 'openFolder')}</button>

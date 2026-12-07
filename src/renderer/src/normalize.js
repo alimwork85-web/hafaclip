@@ -14,3 +14,57 @@ export function normalize(s) {
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
 }
+
+const TRACKING_PARAMS = new Set([
+  'fbclid',
+  'gclid',
+  'dclid',
+  'gbraid',
+  'wbraid',
+  'msclkid',
+  'igshid',
+  'igsh',
+  'mc_cid',
+  'mc_eid',
+  'si',
+  'ref',
+  'ref_src',
+  'ref_url',
+  'spm',
+  'yclid',
+  '_hsenc',
+  '_hsmi',
+  'mkt_tok',
+  'srsltid',
+  'vero_id',
+  'share_id',
+  'tt_from',
+  'is_from_webapp',
+  'sender_device'
+])
+
+/** Strips common tracking parameters from a URL; returns the original string if not a URL or nothing changed. */
+export function cleanUrl(s) {
+  const trimmed = s.trim()
+  if (!/^(https?:\/\/|www\.)\S+$/i.test(trimmed)) return s
+  const bareWww = /^www\./i.test(trimmed)
+  try {
+    const u = new URL(bareWww ? `https://${trimmed}` : trimmed)
+    let removed = false
+    for (const key of [...u.searchParams.keys()]) {
+      const lower = key.toLowerCase()
+      if (lower.startsWith('utm_') || TRACKING_PARAMS.has(lower)) {
+        u.searchParams.delete(key)
+        removed = true
+      }
+    }
+    if (!removed) return s
+    const out = u.toString()
+    return bareWww ? out.replace(/^https:\/\//i, '') : out
+  } catch {
+    return s
+  }
+}
+
+/** Trims and collapses repeated whitespace/newlines into single spaces. */
+export const cleanWhitespace = (s) => s.trim().replace(/\s+/g, ' ')

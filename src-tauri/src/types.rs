@@ -13,6 +13,8 @@ pub struct HistoryItem {
     pub slot: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
     #[serde(flatten)]
     pub data: ItemData,
 }
@@ -62,9 +64,11 @@ pub struct Settings {
     pub ignored_apps: Vec<String>,
     pub shortcut: String,
     pub open_delay: u64,
+    pub paste_on_click: bool,
     pub theme: String,
     pub font: String,
     pub text_font: String,
+    pub custom_font: String,
     pub text_size: String,
     pub density: String,
     pub panel_width: String,
@@ -93,9 +97,11 @@ impl Default for Settings {
             ignored_apps: Vec::new(),
             shortcut: "Control+Alt+E".into(),
             open_delay: 0,
+            paste_on_click: false,
             theme: "dark".into(),
             font: "system".into(),
             text_font: "interface".into(),
+            custom_font: String::new(),
             text_size: "medium".into(),
             density: "comfortable".into(),
             panel_width: "medium".into(),
@@ -105,9 +111,10 @@ impl Default for Settings {
     }
 }
 
-pub const VALID_THEMES: &[&str] = &["light", "dark", "ocean", "forest", "sand"];
+pub const VALID_THEMES: &[&str] = &["light", "dark", "oled", "slate", "paper", "ocean", "forest", "sand"];
 const VALID_COLORS: &[&str] = &[
     "theme", "purple", "blue", "green", "yellow", "orange", "red", "pink", "black", "white",
+    "teal", "cyan", "gold", "crimson",
 ];
 
 /// Validates a global shortcut string matching `SHORTCUT_RE` from the Electron app.
@@ -226,7 +233,18 @@ pub fn apply_settings_patch(settings: &mut Settings, patch: &serde_json::Map<Str
     }
     str_opt!("theme", theme, VALID_THEMES);
     str_opt!("font", font, &["system", "plex", "cairo", "tajawal"]);
-    str_opt!("textFont", text_font, &["interface", "naskh"]);
+    str_opt!("textFont", text_font, &["interface", "naskh", "mono"]);
+    if let Some(val) = patch.get("customFont").and_then(|v| v.as_str()) {
+        let trimmed = val.trim();
+        let safe = trimmed.chars().count() <= 80
+            && !trimmed
+                .chars()
+                .any(|c| matches!(c, ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\r' | '\n'));
+        if safe && settings.custom_font != trimmed {
+            settings.custom_font = trimmed.to_string();
+            flags.changed = true;
+        }
+    }
     str_opt!("textSize", text_size, &["small", "medium", "large"]);
     str_opt!("density", density, &["compact", "comfortable"]);
     if let Some(val) = patch.get("panelWidth").and_then(|v| check_str(v, &["narrow", "medium", "wide"])) {
@@ -236,6 +254,7 @@ pub fn apply_settings_patch(settings: &mut Settings, patch: &serde_json::Map<Str
     }
     str_opt!("panelHeight", panel_height, &["match", "large", "medium", "small"]);
     bool_opt!("groups", groups);
+    bool_opt!("pasteOnClick", paste_on_click);
 
     if let Some(arr) = patch.get("ignoredApps").and_then(|v| v.as_array()) {
         if arr.len() <= 100 && arr.iter().all(|a| a.as_str().is_some_and(is_valid_exe_name)) {
@@ -322,5 +341,44 @@ mod tests {
             serde_json::from_str(r#"{"ignoredApps": ["C:\\bad.exe"]}"#).unwrap();
         apply_settings_patch(&mut s, &bad);
         assert_eq!(s.ignored_apps, vec!["chrome.exe", "notepad.exe"]);
+    }
+
+    #[test]
+    fn paste_on_click_defaults_false_and_patches() {
+        let mut s = Settings::default();
+        assert!(!s.paste_on_click);
+        let patch: serde_json::Map<String, Value> =
+            serde_json::from_str(r#"{"pasteOnClick": true}"#).unwrap();
+        let flags = apply_settings_patch(&mut s, &patch);
+        assert!(flags.changed);
+        assert!(s.paste_on_click);
+    }
+
+    #[test]
+    fn validates_new_themes_text_font_and_custom_font() {
+        let mut s = Settings::default();
+        for theme in ["oled", "slate", "paper"] {
+            let patch: serde_json::Map<String, Value> =
+                serde_json::from_str(&format!(r#"{{"theme":"{theme}"}}"#)).unwrap();
+            apply_settings_patch(&mut s, &patch);
+            assert_eq!(s.theme, theme);
+        }
+
+        let mono: serde_json::Map<String, Value> =
+            serde_json::from_str(r#"{"textFont":"mono","customFont":"  Cascadia Code  "}"#)
+                .unwrap();
+        apply_settings_patch(&mut s, &mono);
+        assert_eq!(s.text_font, "mono");
+        assert_eq!(s.custom_font, "Cascadia Code");
+
+        let bad: serde_json::Map<String, Value> =
+            serde_json::from_str(r#"{"customFont":"Arial; color:red"}"#).unwrap();
+        apply_settings_patch(&mut s, &bad);
+        assert_eq!(s.custom_font, "Cascadia Code");
+
+        let clear: serde_json::Map<String, Value> =
+            serde_json::from_str(r#"{"customFont":""}"#).unwrap();
+        apply_settings_patch(&mut s, &clear);
+        assert!(s.custom_font.is_empty());
     }
 }

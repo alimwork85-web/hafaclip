@@ -122,6 +122,7 @@ pub fn merge_items(
         pinned: any_pinned,
         slot: None,
         app: None,
+        tag: None,
         data: ItemData::Group { parts, name: None },
     };
 
@@ -177,6 +178,7 @@ pub fn extract_part(items: Vec<HistoryItem>, group_id: &str, part_id: &str) -> V
                     pinned: group.pinned,
                     slot: group.slot,
                     app: group.app.clone(),
+                    tag: group.tag.clone(),
                     data: ItemData::Group {
                         parts: rest.clone(),
                         name: name.clone(),
@@ -258,6 +260,31 @@ pub fn pin_item(items: Vec<HistoryItem>, id: &str, pinned: bool) -> Vec<HistoryI
         .collect()
 }
 
+/// Sets or clears a quick tag on an item; setting a tag also pins the item.
+pub fn set_tag(items: Vec<HistoryItem>, id: &str, tag: &str) -> Vec<HistoryItem> {
+    let clean: String = tag
+        .trim()
+        .trim_start_matches('#')
+        .trim()
+        .chars()
+        .take(24)
+        .collect();
+    items
+        .into_iter()
+        .map(|mut item| {
+            if item.id == id {
+                if clean.is_empty() {
+                    item.tag = None;
+                } else {
+                    item.tag = Some(clean.clone());
+                    item.pinned = true;
+                }
+            }
+            item
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,6 +296,7 @@ mod tests {
             pinned,
             slot: None,
             app: None,
+            tag: None,
             data: ItemData::Text { text: t.into() },
         }
     }
@@ -328,6 +356,7 @@ mod tests {
             pinned: false,
             slot: None,
             app: None,
+            tag: None,
             data: ItemData::Group {
                 name: Some("Trip".into()),
                 parts: vec![text("a", 1, false), text("b", 4, false), text("c", 6, false)],
@@ -347,6 +376,7 @@ mod tests {
             pinned: true,
             slot: None,
             app: None,
+            tag: None,
             data: ItemData::Group {
                 name: None,
                 parts: vec![text("a", 1, true), text("b", 4, false)],
@@ -397,5 +427,22 @@ mod tests {
         let merged = merge_items(items, &["a".into(), "b".into()], "g".into(), 10);
         let ItemData::Group { parts, .. } = &merged[0].data else { panic!() };
         assert!(parts.iter().all(|p| p.slot.is_none()));
+    }
+
+    #[test]
+    fn set_tag_pins_trims_and_clears() {
+        let items = vec![text("a", 1, false), text("b", 2, false)];
+        let items = set_tag(items, "a", "  ##iban_main  ");
+        assert_eq!(items[0].tag.as_deref(), Some("iban_main"));
+        assert!(items[0].pinned);
+        assert_eq!(items[1].tag, None);
+
+        let long_tag = "x".repeat(40);
+        let items = set_tag(items, "a", &long_tag);
+        assert_eq!(items[0].tag.as_ref().map(|t| t.chars().count()), Some(24));
+
+        let items = set_tag(items, "a", "   #  ");
+        assert_eq!(items[0].tag, None);
+        assert!(items[0].pinned);
     }
 }

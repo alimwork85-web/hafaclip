@@ -380,6 +380,7 @@ pub fn item_from_dropped_paths(paths: &[String], data_dir: &Path) -> Option<Hist
         pinned: false,
         slot: None,
         app: None,
+        tag: None,
         data: ItemData::Files { files },
     })
 }
@@ -750,6 +751,7 @@ mod tests {
             pinned: false,
             slot: None,
             app: None,
+            tag: None,
             data: ItemData::Image {
                 image: "sample.png".into(),
                 width: 16,
@@ -772,6 +774,7 @@ mod tests {
             pinned: false,
             slot: None,
             app: None,
+            tag: None,
             data: ItemData::Group {
                 parts: vec![item],
                 name: Some("Album:1".into()),

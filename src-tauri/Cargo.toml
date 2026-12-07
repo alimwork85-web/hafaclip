@@ -1,6 +1,6 @@
 [package]
 name = "hafaclip"
-version = "4.0.0"
+version = "4.1.0"
 description = "Clipboard manager for Windows that lives on the screen edge and expands on hover."
 authors = ["Ali Alhumedi"]
 license = "MIT"
@@ -23,6 +23,7 @@ uuid = { version = "1", features = ["v4"] }
 sha1 = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 flate2 = "1"
+qrcode = { version = "0.14", default-features = false }
 windows-core = "0.62"
 
 [target.'cfg(windows)'.dependencies.windows]
