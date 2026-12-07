@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HANDLE_COLORS, handleBackground, PANEL_WIDTHS } from './hotZone'
 import { t } from './i18n'
-import { pruneItems } from '../../main/history'
+import { pruneItems } from './prune'
 import { version } from '../../../package.json'
 
 const DELAYS = { 0: 'instant', 300: 'short', 600: 'long' }

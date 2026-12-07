@@ -1,0 +1,1046 @@
+mod accent;
+mod clipboard;
+mod drag;
+mod history;
+mod hot_zone;
+mod i18n;
+mod icon_art;
+mod image_meta;
+mod ocr;
+mod pdf;
+mod store;
+mod tray;
+mod types;
+mod version;
+mod win_utils;
+
+use accent::{current_windows_accent, AccentShades};
+use clipboard::{
+    allow_focus, foreground_window, paste_into, write_item, write_text, CapturePolicy,
+    ClipboardWatcher,
+};
+use drag::{
+    build_drag_content, clean_temp, converted_files, item_from_dropped_paths, start_native_drag,
+};
+use hot_zone::{is_in_hot_zone, is_near_hot_zone};
+use i18n::resolve_lang;
+use ocr::{shared_ocr, OcrWorker};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use store::{HistoryStore, PruneRules};
+use tauri::http::{header::CONTENT_TYPE, Response, StatusCode};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tray::TrayState;
+use types::{
+    apply_settings_patch, is_valid_shortcut, ActionResult, HistoryItem, ItemData, Settings,
+    VALID_THEMES,
+};
+use uuid::Uuid;
+use version::fetch_latest_update;
+use win_utils::{
+    apply_launch_at_login, cursor_and_logical_bounds, data_dir, install_noactivate_guard,
+    is_windows_dark_mode, open_path_in_shell, open_terminal_in, place_window,
+    set_window_focusable, show_in_folder, system_locale, window_hwnd, windows_version_label,
+    SingleInstanceGuard,
+};
+
+const RELEASES_URL: &str = "https://github.com/alimwork85-web/hafaclip/releases/latest";
+
+#[derive(Default)]
+struct WindowBehavior {
+    previous_window: isize,
+    interactive: bool,
+    hold_closed: bool,
+    stay_open: bool,
+    preview_open: bool,
+    opened_by_key: bool,
+    own_hwnd: isize,
+}
+
+pub struct AppState {
+    pub store: Arc<HistoryStore>,
+    pub watcher: Arc<ClipboardWatcher>,
+    pub settings: Mutex<Settings>,
+    pub paused: AtomicBool,
+    pub tray: Mutex<Option<TrayState>>,
+    pub update_version: Mutex<Option<String>>,
+    window_state: Mutex<WindowBehavior>,
+    pub quitting: AtomicBool,
+    pub _instance_guard: SingleInstanceGuard,
+}
+
+impl AppState {
+    fn save_settings(&self, s: &Settings) {
+        let file = self.store.data_dir().join("settings.json");
+        if let Ok(json) = serde_json::to_string_pretty(s) {
+            if let Err(err) = fs::write(file, json) {
+                eprintln!("[settings] save failed: {err}");
+            }
+        }
+    }
+
+    pub fn refresh_tray(&self, app: &AppHandle) {
+        let s = self.settings.lock().unwrap().clone();
+        let paused = self.paused.load(Ordering::Relaxed);
+        let lang = resolve_lang(&s.language, &system_locale());
+        if let Some(tray) = self.tray.lock().unwrap().as_ref() {
+            tray.refresh(app, lang, &s.edge, s.launch_at_login, paused);
+        }
+    }
+
+    pub fn toggle_paused(&self) -> bool {
+        let prev = self.paused.load(Ordering::Relaxed);
+        let next = !prev;
+        self.paused.store(next, Ordering::Relaxed);
+        next
+    }
+
+    pub fn toggle_launch_at_login(&self) -> bool {
+        let mut s = self.settings.lock().unwrap();
+        s.launch_at_login = !s.launch_at_login;
+        let next = s.launch_at_login;
+        self.save_settings(&s);
+        next
+    }
+
+    pub fn set_edge(&self, app: &AppHandle, edge: &str) {
+        if edge != "left" && edge != "right" {
+            return;
+        }
+        let s = {
+            let mut s = self.settings.lock().unwrap();
+            s.edge = edge.to_string();
+            self.save_settings(&s);
+            s.clone()
+        };
+        if let Some(win) = app.get_webview_window("main") {
+            let preview_open = self.window_state.lock().unwrap().preview_open;
+            place_window(&win, &s.edge, &s.panel_width, preview_open);
+        }
+        let _ = app.emit("settings:changed", &s);
+        self.refresh_tray(app);
+    }
+}
+
+fn load_settings(data_dir: &Path) -> Settings {
+    let settings_file = data_dir.join("settings.json");
+    let mut settings = match fs::read_to_string(&settings_file) {
+        Ok(raw) => serde_json::from_str::<Settings>(&raw).unwrap_or_else(|_| Settings::default()),
+        Err(_) => {
+            let mut s = Settings::default();
+            if data_dir.join("items.json").exists() {
+                s.handle_color = "purple".into();
+            }
+            s
+        }
+    };
+    if !VALID_THEMES.contains(&settings.theme.as_str()) {
+        settings.theme = if is_windows_dark_mode() {
+            "dark".into()
+        } else {
+            "light".into()
+        };
+    }
+    settings
+}
+
+fn push_items(app: &AppHandle, items: &[HistoryItem]) {
+    let _ = app.emit("items:changed", items);
+}
+
+fn trigger_shortcut_toggle(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    let interactive = state.window_state.lock().unwrap().interactive;
+    if interactive {
+        let _ = app.emit("cursor:away", ());
+        return;
+    }
+    let fg = foreground_window();
+    {
+        let mut ws = state.window_state.lock().unwrap();
+        if fg != 0 && fg != ws.own_hwnd {
+            ws.previous_window = fg;
+        }
+        ws.opened_by_key = true;
+    }
+    set_window_focusable(&win, true);
+    let _ = app.emit("cursor:edge", ());
+    allow_focus();
+    let _ = win.set_focus();
+    let _ = win.set_skip_taskbar(true);
+}
+
+fn register_main_shortcut(app: &AppHandle, accel: &str) -> bool {
+    let handle = app.clone();
+    app.global_shortcut()
+        .on_shortcut(accel, move |_app, _shortcut, event| {
+            if event.state == ShortcutState::Pressed {
+                trigger_shortcut_toggle(&handle);
+            }
+        })
+        .is_ok()
+}
+
+fn sync_slot_shortcuts(app: &AppHandle, on: bool, main_shortcut: &str) {
+    let gs = app.global_shortcut();
+    for n in 1..=9u8 {
+        let key = format!("Alt+{n}");
+        if key == main_shortcut {
+            continue;
+        }
+        if !on {
+            let _ = gs.unregister(key.as_str());
+        } else if !gs.is_registered(key.as_str()) {
+            let handle = app.clone();
+            let _ = gs.on_shortcut(key.as_str(), move |_app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    let _ = handle.emit("slot:paste", n);
+                }
+            });
+        }
+    }
+}
+
+async fn paste_back(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let prev_hwnd = {
+        let mut ws = state.window_state.lock().unwrap();
+        ws.hold_closed = true;
+        ws.previous_window
+    };
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_ignore_cursor_events(true);
+    }
+    let _ = tauri::async_runtime::spawn_blocking(move || paste_into(prev_hwnd)).await;
+    let stay_open = state.window_state.lock().unwrap().stay_open;
+    if stay_open {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.set_ignore_cursor_events(false);
+        }
+    }
+}
+
+fn spawn_update_check(app: AppHandle) {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let check_enabled = state.settings.lock().unwrap().check_updates;
+        if !check_enabled {
+            return;
+        }
+        let current = app.package_info().version.to_string();
+        if let Some(latest) = fetch_latest_update(&current) {
+            *state.update_version.lock().unwrap() = Some(latest.clone());
+            let _ = app.emit("update:available", latest);
+        }
+    });
+}
+
+fn is_valid_image_name(name: &str) -> bool {
+    name.ends_with(".png")
+        && name.len() > 4
+        && name[..name.len() - 4]
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
+}
+
+fn handle_clip_protocol(store: &HistoryStore, uri: &str) -> Response<Vec<u8>> {
+    let without_query = uri.split('?').next().unwrap_or("");
+    let path_part = without_query
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(without_query);
+    let trimmed = path_part
+        .trim_start_matches("clip.localhost/")
+        .trim_start_matches("localhost/");
+    let decoded = trimmed.replace("%2F", "/").replace("%2f", "/");
+    let name = decoded.strip_prefix("image/").unwrap_or(&decoded);
+    if !is_valid_image_name(name) {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(b"Not found".to_vec())
+            .unwrap();
+    }
+    match fs::read(store.images_dir().join(name)) {
+        Ok(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "image/png")
+            .body(bytes)
+            .unwrap(),
+        Err(_) => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(b"Not found".to_vec())
+            .unwrap(),
+    }
+}
+
+#[tauri::command]
+async fn panel_set_interactive(app: AppHandle, win: WebviewWindow, on: bool) {
+    let state = app.state::<AppState>();
+    let main_shortcut = state.settings.lock().unwrap().shortcut.clone();
+    {
+        let mut ws = state.window_state.lock().unwrap();
+        let was_interactive = ws.interactive;
+        ws.interactive = on;
+        if !on {
+            ws.opened_by_key = false;
+            if was_interactive {
+                ws.hold_closed = true;
+            }
+        } else {
+            let fg = foreground_window();
+            if fg != 0 && fg != ws.own_hwnd {
+                ws.previous_window = fg;
+            }
+        }
+    }
+    set_window_focusable(&win, on);
+    let _ = win.set_ignore_cursor_events(!on);
+    if on && !win.is_focused().unwrap_or(false) {
+        allow_focus();
+        let _ = win.set_focus();
+        let _ = win.set_skip_taskbar(true);
+    }
+    sync_slot_shortcuts(&app, on, &main_shortcut);
+}
+
+#[tauri::command]
+fn panel_set_preview(win: WebviewWindow, state: tauri::State<AppState>, on: bool) {
+    state.window_state.lock().unwrap().preview_open = on;
+    let s = state.settings.lock().unwrap().clone();
+    place_window(&win, &s.edge, &s.panel_width, on);
+}
+
+#[tauri::command]
+fn panel_set_stay_open(state: tauri::State<AppState>, on: bool) {
+    state.window_state.lock().unwrap().stay_open = on;
+}
+
+#[tauri::command]
+fn settings_get(state: tauri::State<AppState>) -> Settings {
+    state.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn settings_set(
+    app: AppHandle,
+    win: WebviewWindow,
+    state: tauri::State<AppState>,
+    patch: serde_json::Value,
+) -> Settings {
+    let Some(map) = patch.as_object() else {
+        return state.settings.lock().unwrap().clone();
+    };
+    let (settings, flags) = {
+        let mut guard = state.settings.lock().unwrap();
+        let flags = apply_settings_patch(&mut guard, map);
+        if flags.changed {
+            state.save_settings(&guard);
+        }
+        (guard.clone(), flags)
+    };
+
+    if flags.changed {
+        let _ = app.emit("settings:changed", &settings);
+    }
+    if flags.edge_changed || flags.language_changed {
+        state.refresh_tray(&app);
+    }
+    if flags.edge_changed || flags.panel_width_changed {
+        let preview_open = state.window_state.lock().unwrap().preview_open;
+        place_window(&win, &settings.edge, &settings.panel_width, preview_open);
+    }
+    if flags.prune_needed {
+        let rules = PruneRules {
+            limit: settings.history_limit,
+            max_age_days: settings.auto_delete_days,
+        };
+        if state.store.prune(Some(rules)) {
+            push_items(&app, &state.store.get_items());
+        }
+    }
+    if flags.check_updates_now {
+        spawn_update_check(app);
+    }
+    settings
+}
+
+#[tauri::command]
+async fn shortcut_set(app: AppHandle, accelerator: String) -> ActionResult {
+    if !is_valid_shortcut(&accelerator) {
+        return ActionResult::err("Use Ctrl, Alt or Win with a letter, digit or F-key");
+    }
+    let state = app.state::<AppState>();
+    let current = state.settings.lock().unwrap().shortcut.clone();
+    if accelerator == current {
+        return ActionResult::ok();
+    }
+    let _ = app.global_shortcut().unregister(current.as_str());
+    if !register_main_shortcut(&app, &accelerator) {
+        let _ = register_main_shortcut(&app, &current);
+        return ActionResult::err("This shortcut is used by another app");
+    }
+    let updated = {
+        let mut guard = state.settings.lock().unwrap();
+        guard.shortcut = accelerator;
+        state.save_settings(&guard);
+        guard.clone()
+    };
+    let _ = app.emit("settings:changed", &updated);
+    ActionResult::ok()
+}
+
+#[tauri::command]
+fn items_get(state: tauri::State<AppState>) -> Vec<HistoryItem> {
+    state.store.get_items()
+}
+
+#[tauri::command]
+fn ocr_languages() -> Vec<String> {
+    shared_ocr()
+        .get_or_init(OcrWorker::start)
+        .languages()
+}
+
+#[tauri::command]
+fn update_get(state: tauri::State<AppState>) -> Option<String> {
+    state.update_version.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn update_open() {
+    open_path_in_shell(RELEASES_URL);
+}
+
+#[tauri::command]
+fn data_open(state: tauri::State<AppState>) {
+    open_path_in_shell(&state.store.data_dir().to_string_lossy());
+}
+
+#[tauri::command]
+fn accent_get() -> Option<AccentShades> {
+    current_windows_accent()
+}
+
+#[tauri::command]
+fn app_diagnostics(app: AppHandle, win: WebviewWindow, state: tauri::State<AppState>) -> ActionResult {
+    let items = state.store.get_items();
+    let mut counts: HashMap<&'static str, usize> = HashMap::new();
+    for i in &items {
+        let k = match &i.data {
+            ItemData::Text { .. } => "text",
+            ItemData::Image { .. } => "image",
+            ItemData::Files { .. } => "files",
+            ItemData::Group { .. } => "group",
+        };
+        *counts.entry(k).or_insert(0) += 1;
+    }
+
+    let settings = state.settings.lock().unwrap().clone();
+    let ignored_count = settings.ignored_apps.len();
+    let mut settings_json = serde_json::to_value(&settings).unwrap_or_default();
+    if let Some(obj) = settings_json.as_object_mut() {
+        obj.remove("ignoredApps");
+    }
+
+    let screens = win
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            let sz = m.size();
+            let scale = m.scale_factor();
+            let lw = (sz.width as f64 / scale).round() as u32;
+            let lh = (sz.height as f64 / scale).round() as u32;
+            format!("{lw}x{lh}@{}%", (scale * 100.0).round() as u32)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let mut folder = state.store.data_dir().to_string_lossy().into_owned();
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        if !profile.is_empty() {
+            folder = folder.replace(&profile, "%USERPROFILE%");
+        }
+    }
+
+    let webview_ver = tauri::webview_version().unwrap_or_else(|_| "unknown".into());
+    let report = [
+        format!("HafaClip {}", app.package_info().version),
+        windows_version_label(),
+        format!("Tauri {}, WebView2 {webview_ver}", tauri::VERSION),
+        format!("Screens: {screens}"),
+        format!("Data folder: {folder}"),
+        format!(
+            "History: {}, ignored programs: {ignored_count}",
+            serde_json::to_string(&counts).unwrap_or_else(|_| "{}".into())
+        ),
+        format!("Settings: {settings_json}"),
+    ]
+    .join("\r\n");
+
+    match write_text(&report) {
+        Ok(()) => ActionResult::ok(),
+        Err(e) => ActionResult::err(e),
+    }
+}
+
+fn copy_item_inner(app: &AppHandle, id: &str) -> ActionResult {
+    let state = app.state::<AppState>();
+    let Some(item) = state.store.find_item(id) else {
+        return ActionResult::err("Item not found");
+    };
+    if let Err(err) = write_item(&item, &state.store.images_dir()) {
+        return ActionResult::err(err);
+    }
+    state.watcher.skip_current();
+    let items = state.store.touch(id);
+    push_items(app, &items);
+    ActionResult::ok()
+}
+
+#[tauri::command]
+fn items_copy(app: AppHandle, id: String) -> ActionResult {
+    copy_item_inner(&app, &id)
+}
+
+#[tauri::command]
+async fn items_paste(app: AppHandle, id: String) -> ActionResult {
+    let res = copy_item_inner(&app, &id);
+    if res.ok {
+        paste_back(&app).await;
+    }
+    res
+}
+
+#[tauri::command]
+async fn items_paste_part(app: AppHandle, id: String, part_id: String) -> ActionResult {
+    let state = app.state::<AppState>();
+    let Some(item) = state.store.find_item(&id) else {
+        return ActionResult::err("Item not found");
+    };
+    let part = match &item.data {
+        ItemData::Group { parts, .. } => parts.iter().find(|p| p.id == part_id).cloned(),
+        _ => None,
+    };
+    let Some(part) = part else {
+        return ActionResult::err("Item not found");
+    };
+    if let Err(err) = write_item(&part, &state.store.images_dir()) {
+        return ActionResult::err(err);
+    }
+    state.watcher.skip_current();
+    paste_back(&app).await;
+    ActionResult::ok()
+}
+
+#[tauri::command]
+fn items_extract(app: AppHandle, state: tauri::State<AppState>, id: String, part_id: String) {
+    let items = state.store.extract(&id, &part_id);
+    push_items(&app, &items);
+}
+
+#[tauri::command]
+fn items_rename(app: AppHandle, state: tauri::State<AppState>, id: String, name: String) {
+    let items = state.store.rename_group(&id, &name);
+    push_items(&app, &items);
+}
+
+#[tauri::command]
+fn items_pin(app: AppHandle, state: tauri::State<AppState>, id: String, pinned: bool) {
+    let items = state.store.set_pinned(&id, pinned);
+    push_items(&app, &items);
+}
+
+#[tauri::command]
+fn items_slot(app: AppHandle, state: tauri::State<AppState>, id: String, slot: Option<u8>) {
+    if slot.is_none_or(|s| (1..=9).contains(&s)) {
+        let items = state.store.set_slot(&id, slot);
+        push_items(&app, &items);
+    }
+}
+
+#[tauri::command]
+fn items_delete(app: AppHandle, state: tauri::State<AppState>, id: String) {
+    let items = state.store.remove(&id);
+    push_items(&app, &items);
+}
+
+#[tauri::command]
+async fn emoji_paste(app: AppHandle, text: String) -> ActionResult {
+    if text.is_empty() || text.encode_utf16().count() > 64 {
+        return ActionResult::err("Invalid emoji");
+    }
+    if let Err(err) = write_text(&text) {
+        return ActionResult::err(err);
+    }
+    app.state::<AppState>().watcher.skip_current();
+    paste_back(&app).await;
+    ActionResult::ok()
+}
+
+#[tauri::command]
+async fn text_paste(app: AppHandle, text: String) -> ActionResult {
+    if text.is_empty() {
+        return ActionResult::err("Nothing to add");
+    }
+    if let Err(err) = write_text(&text) {
+        return ActionResult::err(err);
+    }
+    app.state::<AppState>().watcher.skip_current();
+    paste_back(&app).await;
+    ActionResult::ok()
+}
+
+#[tauri::command]
+async fn items_paste_converted(app: AppHandle, id: String, mode: String) -> ActionResult {
+    let state = app.state::<AppState>();
+    let Some(item) = state.store.find_item(&id) else {
+        return ActionResult::err("Item not found");
+    };
+    let data_dir = state.store.data_dir();
+    let files = match tauri::async_runtime::spawn_blocking(move || {
+        converted_files(&item, &mode, &data_dir)
+    })
+    .await
+    {
+        Ok(Ok(files)) => files,
+        Ok(Err(err)) => return ActionResult::err(err),
+        Err(err) => return ActionResult::err(err.to_string()),
+    };
+    let synthetic = HistoryItem {
+        id: String::new(),
+        created_at: 0,
+        pinned: false,
+        slot: None,
+        app: None,
+        data: ItemData::Files { files },
+    };
+    if let Err(err) = write_item(&synthetic, &state.store.images_dir()) {
+        return ActionResult::err(err);
+    }
+    state.watcher.skip_current();
+    paste_back(&app).await;
+    ActionResult::ok()
+}
+
+#[tauri::command]
+fn files_action(state: tauri::State<AppState>, id: String, action: String) -> ActionResult {
+    let Some(item) = state.store.find_item(&id) else {
+        return ActionResult::err("These files no longer exist");
+    };
+    let ItemData::Files { files } = item.data else {
+        return ActionResult::err("These files no longer exist");
+    };
+    let existing: Vec<String> = files
+        .into_iter()
+        .filter(|f| Path::new(f).exists())
+        .collect();
+    if existing.is_empty() {
+        return ActionResult::err("These files no longer exist");
+    }
+    match action.as_str() {
+        "path" => match write_text(&existing.join("\r\n")) {
+            Ok(()) => {
+                state.watcher.skip_current();
+                ActionResult::ok()
+            }
+            Err(e) => ActionResult::err(e),
+        },
+        "folder" => {
+            show_in_folder(&existing[0]);
+            ActionResult::ok()
+        }
+        "terminal" => {
+            if let Some(dir) = Path::new(&existing[0]).parent() {
+                open_terminal_in(dir);
+            }
+            ActionResult::ok()
+        }
+        _ => ActionResult::err("Nothing to add"),
+    }
+}
+
+#[tauri::command]
+fn items_merge(app: AppHandle, state: tauri::State<AppState>, ids: Vec<String>) {
+    if state.settings.lock().unwrap().groups {
+        let items = state.store.merge(&ids);
+        push_items(&app, &items);
+    }
+}
+
+#[tauri::command]
+fn items_split(app: AppHandle, state: tauri::State<AppState>, id: String) {
+    let items = state.store.split(&id);
+    push_items(&app, &items);
+}
+
+#[tauri::command]
+fn items_clear(app: AppHandle, state: tauri::State<AppState>) {
+    let items = state.store.clear_history();
+    push_items(&app, &items);
+}
+
+#[tauri::command]
+fn items_drag(app: AppHandle, state: tauri::State<AppState>, id: String, as_file: bool) {
+    let Some(item) = state.store.find_item(&id) else {
+        let _ = app.emit("drag:ended", ());
+        return;
+    };
+    let Some(content) = build_drag_content(&item, as_file, &state.store.data_dir()) else {
+        let _ = app.emit("drag:ended", ());
+        return;
+    };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        start_native_drag(content);
+        let _ = handle.emit("drag:ended", ());
+    });
+}
+
+#[tauri::command]
+fn items_drop(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    paths: Vec<String>,
+    text: Option<String>,
+) -> ActionResult {
+    let item = item_from_dropped_paths(&paths, &state.store.data_dir()).or_else(|| {
+        text.filter(|t| !t.trim().is_empty()).map(|text| {
+            let created_at = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            HistoryItem {
+                id: Uuid::new_v4().to_string(),
+                created_at,
+                pinned: false,
+                slot: None,
+                app: None,
+                data: ItemData::Text { text },
+            }
+        })
+    });
+    let Some(item) = item else {
+        return ActionResult::err("Nothing to add");
+    };
+    let items = state.store.add(item);
+    push_items(&app, &items);
+    ActionResult::ok()
+}
+
+fn spawn_background_loops(app: AppHandle) {
+    // Cursor hot-zone + near-zone + mouse-away + focus-tracking loop (50ms).
+    let cursor_app = app.clone();
+    std::thread::Builder::new()
+        .name("hafaclip-cursor-loop".into())
+        .spawn(move || {
+            let mut edge_since: Option<Instant> = None;
+            let mut last_near = false;
+            loop {
+                std::thread::sleep(Duration::from_millis(50));
+                let state = cursor_app.state::<AppState>();
+                if state.quitting.load(Ordering::Relaxed) {
+                    break;
+                }
+                let s = state.settings.lock().unwrap().clone();
+                let own_hwnd = state.window_state.lock().unwrap().own_hwnd;
+                let Some((rx, ry, rw, rh)) = cursor_and_logical_bounds(own_hwnd) else {
+                    continue;
+                };
+                let inside = rx >= 0.0 && rx < rw && ry >= 0.0 && ry < rh;
+                if inside {
+                    state.window_state.lock().unwrap().opened_by_key = false;
+                }
+
+                let in_zone = is_in_hot_zone(
+                    rx,
+                    ry,
+                    rw,
+                    rh,
+                    &s.edge,
+                    &s.handle_length,
+                    &s.handle_thickness,
+                );
+                let near_now = !in_zone
+                    && is_near_hot_zone(rx, ry, rw, rh, &s.edge, &s.handle_length);
+                if near_now != last_near {
+                    last_near = near_now;
+                    let _ = cursor_app.emit("cursor:near", near_now);
+                }
+
+                if in_zone {
+                    if state.window_state.lock().unwrap().hold_closed {
+                        continue;
+                    }
+                    let since = *edge_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= Duration::from_millis(s.open_delay) {
+                        let _ = cursor_app.emit("cursor:edge", ());
+                    }
+                    continue;
+                }
+
+                edge_since = None;
+                let (interactive, opened_by_key, stay_open) = {
+                    let mut ws = state.window_state.lock().unwrap();
+                    ws.hold_closed = false;
+                    (ws.interactive, ws.opened_by_key, ws.stay_open)
+                };
+
+                if interactive && stay_open {
+                    let fg = foreground_window();
+                    if fg != 0 && fg != own_hwnd {
+                        state.window_state.lock().unwrap().previous_window = fg;
+                    }
+                }
+                if interactive && !inside && !opened_by_key && !stay_open {
+                    let _ = cursor_app.emit("cursor:away", ());
+                }
+            }
+        })
+        .expect("failed to spawn cursor loop");
+
+    // Hourly auto-prune timer + daily update check.
+    let timer_app = app.clone();
+    std::thread::Builder::new()
+        .name("hafaclip-timers".into())
+        .spawn(move || {
+            let mut ticks = 0u64;
+            loop {
+                std::thread::sleep(Duration::from_secs(15));
+                let state = timer_app.state::<AppState>();
+                if state.quitting.load(Ordering::Relaxed) {
+                    break;
+                }
+                ticks += 1;
+                if ticks == 1 || ticks.is_multiple_of(5760) {
+                    spawn_update_check(timer_app.clone());
+                }
+                if ticks.is_multiple_of(240) && state.store.prune(None) {
+                    push_items(&timer_app, &state.store.get_items());
+                }
+            }
+        })
+        .expect("failed to spawn timers");
+
+    // Periodic Windows accent check (catches personalization changes without extra WinRT plumbing).
+    let accent_app = app;
+    std::thread::Builder::new()
+        .name("hafaclip-accent-poll".into())
+        .spawn(move || {
+            let mut prev = current_windows_accent();
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                if accent_app.state::<AppState>().quitting.load(Ordering::Relaxed) {
+                    break;
+                }
+                let next = current_windows_accent();
+                if next != prev {
+                    prev = next.clone();
+                    let _ = accent_app.emit("accent:changed", next);
+                }
+            }
+        })
+        .expect("failed to spawn accent watcher");
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let dir = data_dir();
+    let Some(instance_guard) = SingleInstanceGuard::acquire(&dir) else {
+        return;
+    };
+    let _ = fs::create_dir_all(&dir);
+    clean_temp(&dir);
+
+    let store = Arc::new(HistoryStore::open(dir.clone()));
+    let settings = load_settings(&dir);
+    store.prune(Some(PruneRules {
+        limit: settings.history_limit,
+        max_age_days: settings.auto_delete_days,
+    }));
+
+    let store_for_protocol = Arc::clone(&store);
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol("clip", move |_ctx, req| {
+            handle_clip_protocol(&store_for_protocol, &req.uri().to_string())
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let store_for_watcher = Arc::clone(&store);
+            let watcher_handle = handle.clone();
+            let watcher_handle2 = handle.clone();
+
+            let watcher = Arc::new(ClipboardWatcher::start(
+                Arc::clone(&store),
+                move || {
+                    let st = watcher_handle.state::<AppState>();
+                    let s = st.settings.lock().unwrap().clone();
+                    CapturePolicy {
+                        capture_text: s.capture_text,
+                        capture_images: s.capture_images,
+                        capture_files: s.capture_files,
+                        ignored_apps: s.ignored_apps.into_iter().collect(),
+                    }
+                },
+                move |item| {
+                    let is_image = matches!(item.data, ItemData::Image { .. });
+                    let item_id = item.id.clone();
+                    let items = store_for_watcher.add(item.clone());
+                    push_items(&watcher_handle2, &items);
+
+                    if is_image {
+                        let st = watcher_handle2.state::<AppState>();
+                        let ocr_enabled = st.settings.lock().unwrap().search_image_text;
+                        if ocr_enabled && store_for_watcher.find_item(&item_id).is_some() {
+                            if let ItemData::Image { image, .. } = item.data {
+                                let img_path: PathBuf = store_for_watcher.images_dir().join(&image);
+                                let ocr_app = watcher_handle2.clone();
+                                let ocr_store = Arc::clone(&store_for_watcher);
+                                shared_ocr()
+                                    .get_or_init(OcrWorker::start)
+                                    .read_image_text(img_path, move |text_opt| {
+                                        if let Some(txt) = text_opt.filter(|t| !t.is_empty()) {
+                                            if ocr_store.set_image_text(&image, &txt) {
+                                                push_items(&ocr_app, &ocr_store.get_items());
+                                            }
+                                        }
+                                    });
+                            }
+                        }
+                    }
+                },
+            ));
+
+            apply_launch_at_login(settings.launch_at_login);
+            let lang = resolve_lang(&settings.language, &system_locale());
+            let tray_state = TrayState::build(
+                &handle,
+                lang,
+                &settings.edge,
+                settings.launch_at_login,
+                false,
+            )?;
+
+            let main_shortcut = settings.shortcut.clone();
+            let edge = settings.edge.clone();
+            let panel_width = settings.panel_width.clone();
+
+            let win = app
+                .get_webview_window("main")
+                .expect("main window missing");
+            let own_hwnd = window_hwnd(&win);
+
+            app.manage(AppState {
+                store,
+                watcher,
+                settings: Mutex::new(settings),
+                paused: AtomicBool::new(false),
+                tray: Mutex::new(Some(tray_state)),
+                update_version: Mutex::new(None),
+                window_state: Mutex::new(WindowBehavior {
+                    own_hwnd,
+                    ..Default::default()
+                }),
+                quitting: AtomicBool::new(false),
+                _instance_guard: instance_guard,
+            });
+
+            place_window(&win, &edge, &panel_width, false);
+            let _ = win.set_always_on_top(true);
+            let _ = win.set_skip_taskbar(true);
+            let _ = win.set_ignore_cursor_events(true);
+            // Show inactive without stealing focus from the current app.
+            install_noactivate_guard(own_hwnd);
+            set_window_focusable(&win, false);
+            let _ = win.show();
+
+            let shortcut_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                if !register_main_shortcut(&shortcut_handle, &main_shortcut) {
+                    eprintln!("[shortcut] {main_shortcut} is taken by another program");
+                }
+            });
+
+            spawn_background_loops(handle);
+            Ok(())
+        })
+        .on_menu_event(|app, event| {
+            tray::handle_menu_event(app, event.id().as_ref());
+        })
+        .on_window_event(|win, event| {
+            let app = win.app_handle();
+            match event {
+                WindowEvent::Focused(true) => {
+                    let _ = win.set_skip_taskbar(true);
+                }
+                WindowEvent::Focused(false) => {
+                    let state = app.state::<AppState>();
+                    let ws = state.window_state.lock().unwrap();
+                    if ws.interactive && !ws.stay_open {
+                        let _ = app.emit("cursor:away", ());
+                    }
+                }
+                WindowEvent::CloseRequested { api, .. } => {
+                    let state = app.state::<AppState>();
+                    if !state.quitting.load(Ordering::Relaxed) {
+                        api.prevent_close();
+                    }
+                }
+                WindowEvent::Destroyed => {
+                    let state = app.state::<AppState>();
+                    state.quitting.store(true, Ordering::SeqCst);
+                    state.store.shutdown();
+                    state.watcher.stop();
+                    if let Some(ocr) = shared_ocr().get() {
+                        ocr.stop();
+                    }
+                }
+                _ => {}
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            panel_set_interactive,
+            panel_set_preview,
+            panel_set_stay_open,
+            settings_get,
+            settings_set,
+            shortcut_set,
+            items_get,
+            ocr_languages,
+            update_get,
+            update_open,
+            data_open,
+            accent_get,
+            app_diagnostics,
+            items_copy,
+            items_paste,
+            items_paste_part,
+            items_extract,
+            items_rename,
+            items_pin,
+            items_slot,
+            items_delete,
+            emoji_paste,
+            text_paste,
+            items_paste_converted,
+            files_action,
+            items_merge,
+            items_split,
+            items_clear,
+            items_drag,
+            items_drop,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running HafaClip");
+}

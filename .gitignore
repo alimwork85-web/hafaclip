@@ -1,5 +1,8 @@
 node_modules/
 out/
 dist/
+dist-web/
+src-tauri/target/
+src-tauri/gen/
 promo/
 test-results/

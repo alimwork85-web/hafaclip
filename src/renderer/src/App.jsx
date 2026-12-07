@@ -23,7 +23,9 @@ export default function App() {
   const edge = settings.edge
   // navigator.language is Electron's app locale, the same one the main process uses for the tray.
   const lang = resolveLang(settings.language, navigator.language)
+  const trRef = useRef(null)
   const tr = (key, ...args) => t(lang, key, ...args)
+  trRef.current = tr
   const [items, setItems] = useState([])
   // The image shown large beside the panel (magnifier button or Space); the window widens to hold it.
   const [previewId, setPreviewId] = useState(null)
@@ -83,14 +85,21 @@ export default function App() {
   const settingsRef = useRef(settings)
   settingsRef.current = settings
 
-  useEffect(
-    () =>
-      window.panel.onCursor((where) => {
-        setExpanded(where === 'edge')
-        if (where === 'away') setDropping(false)
-      }),
-    []
-  )
+  useEffect(() => {
+    const offCursor = window.panel.onCursor((where) => {
+      setExpanded(where === 'edge')
+      if (where === 'away') setDropping(false)
+    })
+    const offDragEnd = window.panel.onDragEnd?.(() => {
+      draggingOut.current = false
+      draggedId.current = null
+      setDropTarget(null)
+    })
+    return () => {
+      offCursor()
+      offDragEnd?.()
+    }
+  }, [])
 
   // The card being dragged from this panel; dropping it on another card merges the two.
   const draggedId = useRef(null)
@@ -100,6 +109,44 @@ export default function App() {
   useEffect(() => {
     if (!groupsOn) setSelected([])
   }, [groupsOn])
+
+  useEffect(() => {
+    if (!window.panel.onDragDrop) return
+    return window.panel.onDragDrop(async (ev) => {
+      if (ev.type === 'leave') {
+        setDropping(false)
+        setDropTarget(null)
+        return
+      }
+      const dpr = window.devicePixelRatio || 1
+      const x = (ev.position?.x ?? 0) / dpr
+      const y = (ev.position?.y ?? 0) / dpr
+      const hoveredId = document.elementFromPoint(x, y)?.closest?.('.card')?.dataset.id
+      const target = settingsRef.current.groups !== false && draggedId.current && hoveredId && hoveredId !== draggedId.current ? hoveredId : null
+
+      if (ev.type === 'enter' || ev.type === 'over') {
+        setDropTarget(target)
+        if (target) return setDropping(false)
+        if (draggingOut.current || draggedId.current) return setDropping(false)
+        setDropping(true)
+        return
+      }
+
+      if (ev.type === 'drop') {
+        setDropping(false)
+        const dragged = draggedId.current
+        draggedId.current = null
+        setDropTarget(null)
+        if (target) {
+          await window.panel.mergeItems([target, dragged])
+          return setToast({ text: trRef.current('merged'), tone: 'ok' })
+        }
+        if (draggingOut.current || dragged) return
+        const r = await window.panel.drop(ev.paths ?? [], null)
+        setToast(r.ok ? { text: trRef.current('added'), tone: 'ok' } : { text: trRef.current(r.error), tone: 'error' })
+      }
+    })
+  }, [])
   const cardUnder = (e) => {
     const id = e.target.closest?.('.card')?.dataset.id
     return groupsOn && draggedId.current && id && id !== draggedId.current ? id : null
@@ -279,6 +326,7 @@ export default function App() {
   // The handle widens a little while the cursor is near it (within 40px of the edge, level with it), before the panel opens.
   const [near, setNear] = useState(false)
   useEffect(() => {
+    const offNear = window.panel.onNear?.(setNear)
     const onMove = (e) => {
       const s = settingsRef.current
       const fromEdge = s.edge === 'right' ? window.innerWidth - 1 - e.clientX : e.clientX
@@ -290,7 +338,11 @@ export default function App() {
     const onLeave = () => setNear(false)
     document.addEventListener('mousemove', onMove)
     document.documentElement.addEventListener('mouseleave', onLeave)
-    return () => (document.removeEventListener('mousemove', onMove), document.documentElement.removeEventListener('mouseleave', onLeave))
+    return () => {
+      offNear?.()
+      document.removeEventListener('mousemove', onMove)
+      document.documentElement.removeEventListener('mouseleave', onLeave)
+    }
   }, [])
 
   useEffect(() => {
@@ -631,7 +683,7 @@ export default function App() {
         // Clicking around the image closes it; leaving it for anywhere but the panel closes the panel too.
         <div className="preview" onClick={() => setPreviewId(null)} onMouseLeave={leaveTo('.panel')}>
           <figure className="preview-card" onClick={(e) => e.stopPropagation()}>
-            <img src={`clip://image/${previewItem.image}`} alt={tr('imageAlt', previewItem.width, previewItem.height)} title={tr('copy')} onClick={() => copy(previewItem)} />
+            <img src={window.panel?.imageUrl?.(previewItem.image) ?? `http://clip.localhost/image/${previewItem.image}`} alt={tr('imageAlt', previewItem.width, previewItem.height)} title={tr('copy')} onClick={() => copy(previewItem)} />
             <figcaption className="selection-bar preview-bar">
               <span dir="ltr">{previewItem.width}×{previewItem.height}</span>
               <button className="primary" onClick={() => copy(previewItem)}>{tr('copy')}</button>
