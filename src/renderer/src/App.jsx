@@ -364,7 +364,7 @@ export default function App() {
     let fade
     const t = setTimeout(() => {
       const el = toastRef.current
-      if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return setToast(null)
+      if (!el) return setToast(null)
       fade = el.animate([{ opacity: 0, translate: '-50% 8px' }], { duration: 150, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' })
       fade.finished.then(() => setToast(null), () => {})
     }, 1600)
@@ -730,7 +730,7 @@ export default function App() {
           onMouseEnter={() => (overToTop.current = true)}
           onMouseLeave={() => ((overToTop.current = false), hideToTopSoon())}
           onClick={() => {
-            listRef.current?.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+            listRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
             setToTop(false)
           }}
         >

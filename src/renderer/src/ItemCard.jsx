@@ -126,7 +126,7 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
   // Delete: the card fades and collapses in 150ms, so the cards below slide up into its place.
   const remove = () => {
     const el = ref.current
-    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return onDelete()
+    if (!el) return onDelete()
     el.style.overflow = 'hidden'
     el.style.pointerEvents = 'none'
     const gap = getComputedStyle(el.parentElement).rowGap
@@ -186,7 +186,7 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
   const menuRef = useRef(null)
   // A menu folds away in 150ms, like a deleted card, before it leaves the page.
   const fold = (el, done) => {
-    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return done()
+    if (!el) return done()
     el.style.pointerEvents = 'none'
     el.animate([{ height: `${el.offsetHeight}px` }, { height: '0px', opacity: 0, paddingBlock: '0px' }], { duration: 150, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' }).finished.then(done)
   }
@@ -199,7 +199,7 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
     const el = ref.current
     const from = fromHeight.current
     fromHeight.current = el?.offsetHeight
-    if (!el || from == null || from === el.offsetHeight || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!el || from == null || from === el.offsetHeight) return
     el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${el.offsetHeight}px`, overflow: 'hidden' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
   }, [expanded])
   // A card near the bottom of the list would open its number menu out of sight.
