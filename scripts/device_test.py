@@ -435,7 +435,7 @@ def answer_file_window(path):
     if not box:
         return False
     time.sleep(2)
-    shot("10-file-window")
+    shot(f"10-file-window-{int(time.time())}")
     edits = [w for w, c in windows_of(box) if c == "Edit" and u.GetDlgCtrlID(w) in (1001, 1148)]
     kept = ctypes.create_unicode_buffer(400)
     for _ in range(8):  # on a slow machine the window puts its suggested name back while it loads
@@ -447,6 +447,7 @@ def answer_file_window(path):
         if kept.value == path:
             break
     print("INFO file name box:", kept.value, flush=True)
+    shot(f"10-file-window-{int(time.time())}-typed")
     u.PostMessageW(box, 0x111, 1, 0)
     time.sleep(3)
     return bool(edits)
@@ -463,9 +464,13 @@ check("backup: Settings opens", press_button("Settings") and button("Export"))
 count = len(json.loads(history()))
 check("backup: Export opens the save window", press_button("Export") and answer_file_window(backup))
 if not os.path.exists(backup):
-    suggested = glob.glob(os.path.join(os.environ["USERPROFILE"], "*", "HafaClip-backup-*.zip"))
-    print("INFO saved under the suggested name:", suggested, flush=True)
-    backup = suggested[0] if suggested else backup
+    # The window may keep its suggested name or folder whatever is typed: find where the file went.
+    since = time.time() - 120
+    found = [os.path.join(r, f) for top in (os.environ["USERPROFILE"], os.path.splitdrive(os.getcwd())[0] + "\\")
+             for r, _, fs in os.walk(top) for f in fs
+             if f.endswith((".zip", ".part")) and os.path.getmtime(os.path.join(r, f)) > since]
+    print("INFO not at the typed path; new files:", found, flush=True)
+    backup = next((f for f in found if f.endswith(".zip")), backup)
 names = zipfile.ZipFile(backup).namelist() if os.path.exists(backup) else []
 check("backup: the file holds the history and settings", {"manifest.json", "settings.json", "items.json"} <= set(names), names)
 check("backup: it says it is saved", "Backup saved" in backup_note(), backup_note())
