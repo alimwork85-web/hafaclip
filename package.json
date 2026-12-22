@@ -20,7 +20,8 @@
     "dist": "tauri build"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "^2.13.0",
+    "motion": "^12.43.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

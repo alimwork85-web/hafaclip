@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
 import { t } from './i18n'
 import { cleanUrl, cleanWhitespace, removeDiacritics, westernDigits } from './normalize'
 
@@ -113,12 +114,20 @@ const label = (lang, item) =>
         ? `⁦${item.width}×${item.height}⁩` // left-to-right isolate: width stays first in the Arabic interface
         : t(lang, 'charsLabel', item.text.length)
 
-export default function ItemCard({ lang, number, item, selected, dropTarget, expanded, fresh, pasteOnClick = false, onToggleExpand, onCopiedPart, onClick, onPaste, onPastePart, onExtractPart, onRename, groupsOn = true, slots = {}, onSetSlot, onSetTag, onFilterTag, onPin, onDelete, onSplit, onDragOut, onFixLayout, onPasteAs, onPasteConverted, onPasteOcr, onQr, onFileAction, onPreview }) {
+// A card folded flat: no height, padding or border, and the list's 8px gap taken back.
+const FOLDED = { height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0, borderTopWidth: 0, borderBottomWidth: 0, marginBottom: -8, overflow: 'hidden' }
+const EASE = [0.23, 1, 0.32, 1] // --ease in styles.css
+
+export default function ItemCard({ lang, number, item, selected, dropTarget, expanded, fresh, pasteOnClick = false, listMotion = null, onToggleExpand, onCopiedPart, onClick, onPaste, onPastePart, onExtractPart, onRename, groupsOn = true, slots = {}, onSetSlot, onSetTag, onFilterTag, onPin, onDelete, onSplit, onDragOut, onFixLayout, onPasteAs, onPasteConverted, onPasteOcr, onQr, onFileAction, onPreview }) {
   // Buttons inside the card must not also trigger the card's own click action.
   const action = (fn) => (e) => {
     e.stopPropagation()
     fn()
   }
+  // Coming in as its pinned group unfolds, or as the group a merge makes (it starts folded flat,
+  // so the merged cards fold into it without the cards below jumping).
+  const unfolding = Boolean((listMotion?.unfold && item.pinned) || (listMotion?.merge && !listMotion.merge.includes(item.id)))
+
   // Text gets "More" only when it is actually cut off at 3 lines, so measure the rendered paragraph.
   const ref = useRef(null)
   const [clipped, setClipped] = useState(false)
@@ -141,8 +150,27 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
   useLayoutEffect(() => {
     const p = ref.current?.querySelector(':scope > .card-text')
     // A few px of slack: the text-size zoom rounds heights, which must not read as cut-off text.
-    if (p && !expanded) setClipped(p.scrollHeight - p.clientHeight > 4)
-  }, [item.text, expanded])
+    // (not while it unfolds: folded flat, every text looks cut off; it measures again once open)
+    if (p && !expanded && !unfolding) setClipped(p.scrollHeight - p.clientHeight > 4)
+  }, [item.text, expanded, unfolding])
+  // Unfolding with its group: from flat to its own height, measured before the first paint
+  // (as the delete fold below does it the other way).
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!unfolding || !el) return
+    const gap = getComputedStyle(el.parentElement).rowGap
+    el.style.overflow = 'hidden'
+    el.animate(
+      [
+        { height: '0px', opacity: 0, paddingBlock: '0px', borderWidth: '0px', marginBlockEnd: `-${gap}` },
+        { height: `${el.offsetHeight}px`, opacity: 1 }
+      ],
+      // A merge's cards start folding a frame later (Motion's exit), so the group waits for them.
+      { duration: listMotion?.merge ? 220 : 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', delay: listMotion?.merge ? 8 : 0, fill: 'backwards' }
+    ).finished.then(() => (el.style.overflow = ''), () => {})
+    // Only when it comes in: unfolding is true for the first render of a card the group shows again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const expandable = (item.kind === 'text' && clipped) || (item.kind === 'files' && item.files.length > FILES_SHOWN) || (item.kind === 'group' && item.parts.length > 3)
   // Naming a group happens in place; null when not editing.
   const [naming, setNaming] = useState(null)
@@ -236,8 +264,28 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
     onDragOut(text !== null && e.shiftKey)
   }
 
+  // Pinned into a folded group, folded with its group, filtered out by a search or merged: it folds
+  // away. Any other leaving (another tab, a delete, which has folded itself already, or a pin into the
+  // open group, where the card shows again) is at once. `m` is the list's motion then.
+  const leave = (m) =>
+    m && ((m.pin === item.id && m.folded) || (m.fold && item.pinned) || m.filter || m.merge?.includes(item.id))
+      ? { ...FOLDED, transition: { duration: m.filter ? 0.18 : 0.22, ease: EASE } }
+      : { opacity: 0, transition: { duration: 0 } }
+
   return (
-    <li
+    <motion.li
+      variants={{ leave }}
+      exit="leave"
+      // A pinned or unpinned card glides from its old place to its new one, and the others make room.
+      // Layout stays on (turning it on at the move itself loses the move); other changes take no time.
+      layout="position"
+      // A card a search brings back fades in where it lands.
+      initial={listMotion?.filter ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      transition={{
+        layout: listMotion?.pin || listMotion?.filter ? { duration: 0.28, ease: EASE } : { duration: 0 },
+        opacity: { duration: 0.18 },
+      }}
       ref={ref}
       data-id={item.id}
       className={`card kind-${item.kind}${item.pinned ? ' pinned' : ''}${selected ? ' selected' : ''}${dropTarget ? ' drop-target' : ''}${expanded ? ' expanded' : ''}${fresh ? ' fresh' : ''}`}
@@ -418,6 +466,6 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
               ))}
         </div>
       )}
-    </li>
+    </motion.li>
   )
 }

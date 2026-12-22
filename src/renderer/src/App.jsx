@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { handleBackground, HANDLE_LENGTHS, HANDLE_THICKNESS, isInHotZone, panelGap, PANEL_WIDTHS } from './hotZone'
 import ItemCard from './ItemCard'
 import EmojiPanel from './EmojiPanel'
@@ -80,10 +81,39 @@ export default function App() {
       return true
     }
   })
+  // What the list is doing right now, so only pinning and folding move its cards (deleting has its own fold)
+  // (searching or switching tabs swaps them at once). Cleared after the motion.
+  const [listMotion, setListMotion] = useState(null)
+  const listMotionTimer = useRef(0)
+  const moveList = (m) => {
+    setListMotion(m)
+    clearTimeout(listMotionTimer.current)
+    listMotionTimer.current = setTimeout(() => setListMotion(null), 700)
+  }
+  // A search, tag or file filter: the cards that stay glide to their new places.
+  const refilter = (set, v) => (moveList({ filter: true }), set(v))
+  // Group headers move with the cards around them.
+  const glide = listMotion && (listMotion.pin || listMotion.filter)
+  const headMove = { layout: glide ? { duration: 0.28, ease: [0.23, 1, 0.32, 1] } : { duration: 0 } }
+  // Another tab: what is under the strip comes in from that tab's side (mirrored in Arabic).
+  const lastTab = useRef(tab)
+  useLayoutEffect(() => {
+    const order = [...CATEGORIES.map((c) => c.id), 'settings']
+    const step = Math.sign(order.indexOf(tab) - order.indexOf(lastTab.current))
+    lastTab.current = tab
+    if (!step) return
+    const x = step * (document.documentElement.dir === 'rtl' ? -16 : 16)
+    for (let el = document.querySelector('.panel .tabs')?.nextElementSibling; el; el = el.nextElementSibling)
+      if (!el.matches('.update-bar, .to-top, .toast'))
+        el.animate([{ transform: `translateX(${x}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' })
+  }, [tab])
   const togglePinned = () => {
-    setPinnedOpen(!pinnedOpen)
+    const open = !pinnedOpen
+    moveList(open ? { unfold: true } : { fold: true })
+    // Next frame: the cards first render knowing how to fold or unfold, then the group changes.
+    requestAnimationFrame(() => setPinnedOpen(open))
     try {
-      localStorage.setItem('pinnedOpen', String(!pinnedOpen))
+      localStorage.setItem('pinnedOpen', String(open))
     } catch {
       /* ignore */
     }
@@ -146,6 +176,7 @@ export default function App() {
         draggedId.current = null
         setDropTarget(null)
         if (target) {
+          moveList({ merge: [target, dragged] })
           await window.panel.mergeItems([target, dragged])
           return setToast({ text: trRef.current('merged'), tone: 'ok' })
         }
@@ -182,6 +213,7 @@ export default function App() {
     draggedId.current = null
     setDropTarget(null)
     if (target) {
+      moveList({ merge: [target, dragged] })
       await window.panel.mergeItems([target, dragged])
       return setToast({ text: tr('merged'), tone: 'ok' })
     }
@@ -482,6 +514,7 @@ export default function App() {
   // Ctrl+click starts a selection; while one exists, plain clicks keep adding to it.
   const toggleSelect = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
   const merge = async () => {
+    moveList({ merge: selected })
     await window.panel.mergeItems(selected)
     setSelected([])
     setToast({ text: tr('merged'), tone: 'ok' })
@@ -508,7 +541,7 @@ export default function App() {
       onClick={(e) => (groupsOn && (e.ctrlKey || selected.length) ? toggleSelect(item.id) : settings.pasteOnClick ? paste(item) : copy(item))}
       pasteOnClick={!!settings.pasteOnClick}
       onSetTag={(tag) => window.panel.setTag(item.id, tag)}
-      onFilterTag={(tag) => setActiveTag((cur) => (cur === tag ? null : tag))}
+      onFilterTag={(tag) => refilter(setActiveTag, (cur) => (cur === tag ? null : tag))}
       groupsOn={groupsOn}
       onSplit={() => window.panel.splitItem(item.id)}
       onFixLayout={() => fixItemLayout(item)}
@@ -529,8 +562,9 @@ export default function App() {
       }}
       onRename={(name) => window.panel.renameGroup(item.id, name)}
       onExtractPart={(partId) => window.panel.extractPart(item.id, partId)}
-      onPin={() => window.panel.pinItem(item.id, !item.pinned)}
+      onPin={() => (moveList({ pin: item.id, folded: !item.pinned && !pinnedOpen }), window.panel.pinItem(item.id, !item.pinned))}
       onDelete={() => window.panel.deleteItem(item.id)}
+      listMotion={listMotion}
       onDragOut={(asFile) => window.panel.startDrag(item.id, asFile)}
     />
   )
@@ -615,11 +649,11 @@ export default function App() {
         ) : (
         <>
         {selected.length > 0 ? (
-          <div className="toolbar selection-bar" role="toolbar" aria-label={tr('selection')}>
-            <span>{tr('selected', selected.length)}</span>
+          <motion.div className="toolbar selection-bar" role="toolbar" aria-label={tr('selection')} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+            <motion.span key={selected.length} initial={{ y: -5, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.16 }}>{tr('selected', selected.length)}</motion.span>
             <button className="primary" onClick={merge} disabled={selected.length < 2}>{tr('merge')}</button>
             <button onClick={() => setSelected([])}>{tr('cancel')}</button>
-          </div>
+          </motion.div>
         ) : (
         <div className="toolbar">
           <input
@@ -630,7 +664,7 @@ export default function App() {
             placeholder={tr('search')}
             aria-label={tr('searchHistory')}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => refilter(setQuery, e.target.value)}
           />
           {/* Clear empties the whole history (not just this tab), so it depends on all items. */}
           <button
@@ -645,14 +679,14 @@ export default function App() {
         )}
         {tab === 'files' && fileSubtabs.length > 0 && !selected.length && (
           <div className="tag-bar" role="toolbar" aria-label={tr('cat.files')}>
-            <button className={!currentFileFilter ? 'active' : ''} onClick={() => setFileFilter(null)}>
+            <button className={!currentFileFilter ? 'active' : ''} onClick={() => refilter(setFileFilter, null)}>
               {tr('allTags')}
             </button>
             {fileSubtabs.map((sub) => (
               <button
                 key={sub}
                 className={currentFileFilter === sub ? 'active' : ''}
-                onClick={() => setFileFilter(currentFileFilter === sub ? null : sub)}
+                onClick={() => refilter(setFileFilter, currentFileFilter === sub ? null : sub)}
               >
                 {tr(`cat.${sub}`)} · {items.filter((i) => inCategory(i, sub)).length}
               </button>
@@ -661,11 +695,11 @@ export default function App() {
         )}
         {tags.length > 0 && !selected.length && (
           <div className="tag-bar" role="toolbar" aria-label={tr('tagItem')}>
-            <button className={!currentTag ? 'active' : ''} onClick={() => setActiveTag(null)}>
+            <button className={!currentTag ? 'active' : ''} onClick={() => refilter(setActiveTag, null)}>
               {tr('allTags')}
             </button>
             {tags.map((tag) => (
-              <button key={tag} dir="auto" className={currentTag === tag ? 'active' : ''} onClick={() => setActiveTag(currentTag === tag ? null : tag)}>
+              <button key={tag} dir="auto" className={currentTag === tag ? 'active' : ''} onClick={() => refilter(setActiveTag, currentTag === tag ? null : tag)}>
                 #{tag}
               </button>
             ))}
@@ -681,19 +715,21 @@ export default function App() {
               if (id) setFreshIds((s) => new Set([...s].filter((x) => x !== id)))
             }}
           >
+            <AnimatePresence initial={false} custom={listMotion}>
             {pinned.length > 0 && (
-              <li className="group group-toggle">
+              <motion.li key="pinned-head" className="group group-toggle" layout="position" transition={headMove}>
                 <button aria-expanded={pinnedOpen} title={pinnedOpen ? tr('hidePinned') : tr('showPinned')} onClick={togglePinned}>
                   <span>{tr('pinned')} · {pinned.length}</span>
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M6 9l6 6 6-6" />
                   </svg>
                 </button>
-              </li>
+              </motion.li>
             )}
             {pinnedOpen && pinned.map(card)}
-            {pinned.length > 0 && recent.length > 0 && <li className="group">{tr('recent')} · {recent.length}</li>}
+            {pinned.length > 0 && recent.length > 0 && <motion.li key="recent-head" className="group" layout="position" transition={headMove}>{tr('recent')} · {recent.length}</motion.li>}
             {recent.map(card)}
+            </AnimatePresence>
           </ul>
         ) : (
           <div className="empty">
