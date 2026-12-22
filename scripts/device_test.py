@@ -200,30 +200,63 @@ def click_at(x, y):
 
 def tray_icon():
     """The icon's centre, opening the hidden-icons flyout when it is there."""
-    def find(root, prefixes):
-        for c, _ in auto.WalkControl(root, maxDepth=12):
-            if c.ControlTypeName == "ButtonControl" and (c.Name or "").startswith(prefixes):
+    explorer = auto.ControlFromHandle(u.FindWindowW("Shell_TrayWnd", None)).ProcessId
+
+    def find(words):
+        seen = []
+        for w in auto.GetRootControl().GetChildren():
+            # The flyout may belong to another shell process, but never to the app itself.
+            if w.ProcessId == app.pid or w.ClassName in ("Progman", "WorkerW", "TkTopLevel"):
+                continue
+            if w.ProcessId != explorer and "Xaml" not in w.ClassName and "Overflow" not in w.ClassName:
+                continue
+            for c, _ in auto.WalkControl(w, maxDepth=14):
                 b = c.BoundingRectangle
-                if b.width() > 0:
-                    return b.xcenter(), b.ycenter()
+                if c.Name and b.width() > 0:
+                    seen.append(f"{w.ClassName}/{c.ControlTypeName}/{c.Name}")
+                    if any(x in c.Name for x in words) and b.width() < 100:
+                        return b.xcenter(), b.ycenter()
+        print("INFO not found", words, "among", seen, flush=True)
         return None
 
-    def shell_roots():
-        return [w for w in auto.GetRootControl().GetChildren() if w.ClassName in
-                ("Shell_TrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForXamlIslands")]
+    at = find(("HafaClip", "حافة"))
+    if at:
+        return at
+    chevron = find(("Show Hidden", "Notification Chevron"))
+    if not chevron:
+        return None
+    click_at(*chevron)
+    time.sleep(1.5)
+    at = find(("HafaClip", "حافة"))
+    if at:
+        return at
+    # Some Windows versions do not expose the flyout: ask the shell where the icon is.
+    return icon_rect()
 
-    for attempt in range(2):
-        for w in shell_roots():
-            at = find(w, ("HafaClip", "حافة"))
-            if at:
-                return at
-        if attempt == 0:
-            for w in shell_roots():
-                at = find(w, ("Show Hidden", "Notification Chevron"))
-                if at:
-                    click_at(*at)
-                    time.sleep(1.5)
-                    break
+
+def icon_rect():
+    class Id(ctypes.Structure):
+        _fields_ = [("size", W.DWORD), ("hwnd", W.HWND), ("uid", W.UINT), ("guid", ctypes.c_byte * 16)]
+
+    owners = []
+
+    @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    def cb(w, _):
+        pid = W.DWORD()
+        u.GetWindowThreadProcessId(w, ctypes.byref(pid))
+        buf = ctypes.create_unicode_buffer(64)
+        u.GetClassNameW(w, buf, 64)
+        if pid.value == app.pid and buf.value == "tray_icon_app":
+            owners.append(w)
+        return True
+
+    u.EnumWindows(cb, 0)
+    for owner in owners:
+        for uid in range(1, 20):
+            rect = W.RECT()
+            who = Id(ctypes.sizeof(Id), owner, uid)
+            if ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(who), ctypes.byref(rect)) == 0:
+                return (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
     return None
 
 
