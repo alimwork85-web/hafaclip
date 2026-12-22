@@ -14,6 +14,8 @@ mod tray;
 mod types;
 mod version;
 mod win_utils;
+#[cfg(windows)]
+mod win_v;
 
 use accent::{current_windows_accent, AccentShades};
 use clipboard::{
@@ -212,6 +214,16 @@ fn register_main_shortcut(app: &AppHandle, accel: &str) -> bool {
         .is_ok()
 }
 
+fn set_win_v(app: &AppHandle, on: bool) -> bool {
+    #[cfg(windows)]
+    return win_v::set_enabled(app, on);
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        !on
+    }
+}
+
 fn sync_slot_shortcuts(app: &AppHandle, on: bool, main_shortcut: &str) {
     let gs = app.global_shortcut();
     for n in 1..=9u8 {
@@ -365,6 +377,9 @@ fn settings_set(
     let (settings, flags) = {
         let mut guard = state.settings.lock().unwrap();
         let flags = apply_settings_patch(&mut guard, map);
+        if !set_win_v(&app, guard.win_v) {
+            guard.win_v = false; // the switch goes back to off rather than claim it works
+        }
         if flags.changed {
             state.save_settings(&guard);
         }
@@ -1065,6 +1080,8 @@ pub fn run() {
     let store_for_protocol = Arc::clone(&store);
 
     tauri::Builder::default()
+        // Otherwise the window library's raw input silences the Win+V hook while the panel has the focus.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .register_uri_scheme_protocol("clip", move |_ctx, req| {
@@ -1128,6 +1145,7 @@ pub fn run() {
             )?;
 
             let main_shortcut = settings.shortcut.clone();
+            let win_v = settings.win_v;
             let edge = settings.edge.clone();
             let panel_width = settings.panel_width.clone();
 
@@ -1160,6 +1178,7 @@ pub fn run() {
             set_window_focusable(&win, false);
             let _ = win.show();
 
+            set_win_v(&handle, win_v);
             let shortcut_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 if !register_main_shortcut(&shortcut_handle, &main_shortcut) {

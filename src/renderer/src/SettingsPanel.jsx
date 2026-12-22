@@ -177,6 +177,8 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
         <Toggle label={t(lang, 'checkUpdates')} on={settings.checkUpdates !== false} onFlip={(v) => onChange({ checkUpdates: v })} />
         <Choice lang={lang} label={t(lang, 'screenEdge')} value={settings.edge} options={['left', 'right']} onPick={(edge) => onChange({ edge })} />
         {settings.shortcut && <ShortcutSetting lang={lang} shortcut={settings.shortcut} />}
+        <Toggle label={t(lang, 'winV')} on={!!settings.winV} onFlip={(v) => onChange({ winV: v })} />
+        {settings.winV && <p className="settings-note info">{t(lang, 'winVHint')}</p>}
         {choice('openDelay', [0, 300, 600], { labelOf: (o) => t(lang, `opt.${DELAYS[o]}`) })}
         <Toggle label={t(lang, 'pasteOnClick')} on={!!settings.pasteOnClick} onFlip={(v) => onChange({ pasteOnClick: v })} />
       </section>

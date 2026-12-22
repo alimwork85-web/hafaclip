@@ -65,6 +65,7 @@ pub struct Settings {
     pub check_updates: bool,
     pub ignored_apps: Vec<String>,
     pub shortcut: String,
+    pub win_v: bool,
     pub open_delay: u64,
     pub paste_on_click: bool,
     pub theme: String,
@@ -100,6 +101,7 @@ impl Default for Settings {
             check_updates: true,
             ignored_apps: Vec::new(),
             shortcut: "Control+Alt+E".into(),
+            win_v: false,
             open_delay: 0,
             paste_on_click: false,
             theme: "dark".into(),
@@ -263,6 +265,7 @@ pub fn apply_settings_patch(settings: &mut Settings, patch: &serde_json::Map<Str
     str_opt!("panelHeight", panel_height, &["match", "large", "medium", "small"]);
     bool_opt!("groups", groups);
     bool_opt!("pasteOnClick", paste_on_click);
+    bool_opt!("winV", win_v);
 
     if let Some(arr) = patch.get("ignoredApps").and_then(|v| v.as_array()) {
         if arr.len() <= 100 && arr.iter().all(|a| a.as_str().is_some_and(is_valid_exe_name)) {
@@ -375,6 +378,16 @@ mod tests {
         let flags = apply_settings_patch(&mut s, &patch);
         assert!(flags.changed);
         assert!(s.paste_on_click);
+    }
+
+    #[test]
+    fn win_v_defaults_off_and_patches() {
+        // Settings saved by an older version do not have the key.
+        let mut s: Settings = serde_json::from_str(r#"{"edge": "right"}"#).unwrap();
+        assert!(!s.win_v);
+        let patch: serde_json::Map<String, Value> = serde_json::from_str(r#"{"winV": true}"#).unwrap();
+        assert!(apply_settings_patch(&mut s, &patch).changed);
+        assert!(s.win_v);
     }
 
     #[test]
