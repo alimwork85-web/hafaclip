@@ -24,8 +24,8 @@ use windows::Win32::UI::Shell::{
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowLongW, GetWindowRect, SetWindowLongW, GWL_EXSTYLE, MA_NOACTIVATE,
-    SWP_NOACTIVATE, SW_SHOWNORMAL, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY,
-    WM_WINDOWPOSCHANGING, WS_EX_NOACTIVATE,
+    STYLESTRUCT, SWP_NOACTIVATE, SW_SHOWNORMAL, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY,
+    WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 #[cfg(windows)]
 use windows::core::{HSTRING, PCWSTR};
@@ -262,6 +262,13 @@ unsafe extern "system" fn noactivate_subclass_proc(
         let _ = RemoveWindowSubclass(hwnd, Some(noactivate_subclass_proc), uid_subclass);
         return DefSubclassProc(hwnd, msg, wparam, lparam);
     }
+    // tao rewrites the extended style on every focus or click-through change and puts
+    // WS_EX_APPWINDOW back, which brings back the taskbar button `skip_taskbar` removed.
+    // A tool window never gets one, so every change keeps it a tool window.
+    if msg == WM_STYLECHANGING && wparam.0 as i32 == GWL_EXSTYLE.0 && lparam.0 != 0 {
+        let ss = &mut *(lparam.0 as *mut STYLESTRUCT);
+        ss.styleNew = (ss.styleNew | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0;
+    }
     let noactivate = (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0) != 0;
     if noactivate {
         if msg == WM_WINDOWPOSCHANGING && lparam.0 != 0 {
@@ -280,9 +287,10 @@ pub fn install_noactivate_guard(hwnd: isize) {
     if hwnd != 0 {
         unsafe {
             let h = HWND(hwnd as *mut _);
+            // Subclass first, so this style change already becomes a tool window (see the proc).
+            let _ = SetWindowSubclass(h, Some(noactivate_subclass_proc), NOACTIVATE_SUBCLASS_ID, 0);
             let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
             SetWindowLongW(h, GWL_EXSTYLE, (ex | WS_EX_NOACTIVATE.0) as i32);
-            let _ = SetWindowSubclass(h, Some(noactivate_subclass_proc), NOACTIVATE_SUBCLASS_ID, 0);
         }
     }
     #[cfg(not(windows))]

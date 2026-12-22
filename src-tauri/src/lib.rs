@@ -61,6 +61,9 @@ struct WindowBehavior {
     preview_open: bool,
     opened_by_key: bool,
     own_hwnd: isize,
+    // When the panel was asked to open and the page has not answered yet (see the cursor loop).
+    open_asked_at: Option<Instant>,
+    last_reload: Option<Instant>,
 }
 
 pub struct AppState {
@@ -171,6 +174,7 @@ fn trigger_shortcut_toggle(app: &AppHandle) {
             ws.previous_window = fg;
         }
         ws.opened_by_key = true;
+        ws.open_asked_at.get_or_insert_with(Instant::now);
     }
     set_window_focusable(&win, true);
     let _ = app.emit("cursor:edge", ());
@@ -290,6 +294,9 @@ async fn panel_set_interactive(app: AppHandle, win: WebviewWindow, on: bool) {
         let mut ws = state.window_state.lock().unwrap();
         let was_interactive = ws.interactive;
         ws.interactive = on;
+        if on {
+            ws.open_asked_at = None;
+        }
         if !on {
             ws.opened_by_key = false;
             if was_interactive {
@@ -838,6 +845,24 @@ fn spawn_background_loops(app: AppHandle) {
                 if state.quitting.load(Ordering::Relaxed) {
                     break;
                 }
+                // A page that does not answer "open" within 3s has lost its render process
+                // (the transparent panel then stays invisible): load it again, at most every 20s.
+                let page_dead = {
+                    let mut ws = state.window_state.lock().unwrap();
+                    let dead = ws.open_asked_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(3))
+                        && ws.last_reload.is_none_or(|t| t.elapsed() >= Duration::from_secs(20));
+                    if dead {
+                        ws.open_asked_at = None;
+                        ws.last_reload = Some(Instant::now());
+                    }
+                    dead
+                };
+                if page_dead {
+                    eprintln!("[panel] the page did not answer; reloading it");
+                    if let Some(win) = cursor_app.get_webview_window("main") {
+                        let _ = win.reload();
+                    }
+                }
                 let s = state.settings.lock().unwrap().clone();
                 let own_hwnd = state.window_state.lock().unwrap().own_hwnd;
                 let Some((rx, ry, rw, rh)) = cursor_and_logical_bounds(own_hwnd) else {
@@ -871,6 +896,10 @@ fn spawn_background_loops(app: AppHandle) {
                     let since = *edge_since.get_or_insert_with(Instant::now);
                     if since.elapsed() >= Duration::from_millis(s.open_delay) {
                         let _ = cursor_app.emit("cursor:edge", ());
+                        let mut ws = state.window_state.lock().unwrap();
+                        if !ws.interactive {
+                            ws.open_asked_at.get_or_insert_with(Instant::now);
+                        }
                     }
                     continue;
                 }
@@ -939,9 +968,30 @@ fn spawn_background_loops(app: AppHandle) {
         .expect("failed to spawn accent watcher");
 }
 
+/// A panic ends the app at once (`panic = "abort"`) with no message, so record where it happened.
+fn install_crash_log(log: PathBuf) {
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let thread = std::thread::current();
+        let line = format!(
+            "[unix {secs}] v{} thread '{}': {info}\n",
+            env!("CARGO_PKG_VERSION"),
+            thread.name().unwrap_or("unnamed")
+        );
+        // Kept small: starts over once past 64 KB.
+        let keep = fs::metadata(&log).is_ok_and(|m| m.len() < 64 * 1024);
+        let file = fs::OpenOptions::new().create(true).append(keep).write(true).truncate(!keep).open(&log);
+        if let Ok(mut f) = file {
+            let _ = f.write_all(line.as_bytes());
+        }
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let dir = data_dir();
+    install_crash_log(dir.join("crash.log"));
     let Some(instance_guard) = SingleInstanceGuard::acquire(&dir) else {
         return;
     };
@@ -1135,4 +1185,24 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running HafaClip");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn crash_log_records_the_panic_and_where() {
+        let log = std::env::temp_dir().join(format!("hafaclip-crash-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&log);
+        super::install_crash_log(log.clone());
+        let joined = std::thread::Builder::new()
+            .name("crash-test".into())
+            .spawn(|| panic!("boom 42"))
+            .unwrap()
+            .join();
+        let _ = std::panic::take_hook();
+        assert!(joined.is_err());
+        let text = std::fs::read_to_string(&log).unwrap();
+        let _ = std::fs::remove_file(&log);
+        assert!(text.contains("boom 42") && text.contains("lib.rs") && text.contains("'crash-test'"), "{text}");
+    }
 }
