@@ -590,6 +590,12 @@ fn items_tag(app: AppHandle, state: tauri::State<AppState>, id: String, tag: Str
 }
 
 #[tauri::command]
+fn items_rename_tag(app: AppHandle, state: tauri::State<AppState>, from: String, to: String) {
+    let items = state.store.rename_tag(&from, &to);
+    push_items(&app, &items);
+}
+
+#[tauri::command]
 fn items_delete(app: AppHandle, state: tauri::State<AppState>, id: String) {
     let items = state.store.remove(&id);
     push_items(&app, &items);
@@ -858,7 +864,7 @@ fn spawn_background_loops(app: AppHandle) {
                     dead
                 };
                 if page_dead {
-                    eprintln!("[panel] the page did not answer; reloading it");
+                    log_event("the page did not answer an open request; reloaded it");
                     if let Some(win) = cursor_app.get_webview_window("main") {
                         let _ = win.reload();
                     }
@@ -971,21 +977,47 @@ fn spawn_background_loops(app: AppHandle) {
 /// A panic ends the app at once (`panic = "abort"`) with no message, so record where it happened.
 fn install_crash_log(log: PathBuf) {
     std::panic::set_hook(Box::new(move |info| {
-        use std::io::Write;
-        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let thread = std::thread::current();
         let line = format!(
-            "[unix {secs}] v{} thread '{}': {info}\n",
+            "[{}] v{} thread '{}': {info}",
+            local_time(),
             env!("CARGO_PKG_VERSION"),
             thread.name().unwrap_or("unnamed")
         );
-        // Kept small: starts over once past 64 KB.
-        let keep = fs::metadata(&log).is_ok_and(|m| m.len() < 64 * 1024);
-        let file = fs::OpenOptions::new().create(true).append(keep).write(true).truncate(!keep).open(&log);
-        if let Ok(mut f) = file {
-            let _ = f.write_all(line.as_bytes());
-        }
+        append_capped(&log, &line);
+        log_event("closed by a panic: see crash.log");
     }));
+}
+
+/// Appends one line to a log kept small: it starts over once past 64 KB.
+fn append_capped(log: &Path, line: &str) {
+    use std::io::Write;
+    let keep = fs::metadata(log).is_ok_and(|m| m.len() < 64 * 1024);
+    let file = fs::OpenOptions::new().create(true).append(keep).write(true).truncate(!keep).open(log);
+    if let Ok(mut f) = file {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// The local time as `YYYY-MM-DD HH:MM:SS`.
+fn local_time() -> String {
+    #[cfg(windows)]
+    {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        format!("unix {secs}")
+    }
+}
+
+/// One line in events.log for every start and every way the app ends, so an exit nobody chose
+/// (no line for it) can be told from a chosen one.
+pub(crate) fn log_event(what: &str) {
+    let line = format!("[{}] v{} pid {}: {what}", local_time(), env!("CARGO_PKG_VERSION"), std::process::id());
+    append_capped(&data_dir().join("events.log"), &line);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -993,9 +1025,11 @@ pub fn run() {
     let dir = data_dir();
     install_crash_log(dir.join("crash.log"));
     let Some(instance_guard) = SingleInstanceGuard::acquire(&dir) else {
+        log_event("started while another copy runs; this one closed");
         return;
     };
     let _ = fs::create_dir_all(&dir);
+    log_event("started");
     clean_temp(&dir);
 
     let store = Arc::new(HistoryStore::open(dir.clone()));
@@ -1133,9 +1167,11 @@ pub fn run() {
                     let state = app.state::<AppState>();
                     if !state.quitting.load(Ordering::Relaxed) {
                         api.prevent_close();
+                        log_event("a close request reached the panel; it stays open");
                     }
                 }
                 WindowEvent::Destroyed => {
+                    log_event("the panel window was destroyed");
                     let state = app.state::<AppState>();
                     state.quitting.store(true, Ordering::SeqCst);
                     state.store.shutdown();
@@ -1170,6 +1206,7 @@ pub fn run() {
             items_pin,
             items_slot,
             items_tag,
+            items_rename_tag,
             items_delete,
             emoji_paste,
             text_paste,
@@ -1183,8 +1220,15 @@ pub fn run() {
             items_drag,
             items_drop,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running HafaClip");
+        .build(tauri::generate_context!())
+        .expect("error while building HafaClip")
+        .run(|_app, event| match event {
+            tauri::RunEvent::ExitRequested { code, .. } => {
+                log_event(&format!("exit requested ({})", code.map_or("the last window closed".into(), |c| format!("code {c}"))));
+            }
+            tauri::RunEvent::Exit => log_event("exited"),
+            _ => {}
+        });
 }
 
 #[cfg(test)]
@@ -1204,5 +1248,19 @@ mod tests {
         let text = std::fs::read_to_string(&log).unwrap();
         let _ = std::fs::remove_file(&log);
         assert!(text.contains("boom 42") && text.contains("lib.rs") && text.contains("'crash-test'"), "{text}");
+    }
+
+    #[test]
+    fn capped_log_appends_then_starts_over() {
+        let log = std::env::temp_dir().join(format!("hafaclip-events-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&log);
+        super::append_capped(&log, "one");
+        super::append_capped(&log, "two");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "one\ntwo\n");
+        std::fs::write(&log, vec![b'x'; 64 * 1024]).unwrap();
+        super::append_capped(&log, "fresh");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "fresh\n");
+        let _ = std::fs::remove_file(&log);
+        assert!(super::local_time().len() >= 19);
     }
 }

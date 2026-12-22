@@ -151,6 +151,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
             state.refresh_tray(app);
         }
         MENU_QUIT => {
+            crate::log_event("Quit chosen from the tray menu");
             state.quitting.store(true, std::sync::atomic::Ordering::SeqCst);
             state.store.shutdown();
             state.watcher.stop();
