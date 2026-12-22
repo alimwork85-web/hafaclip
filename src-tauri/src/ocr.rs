@@ -265,15 +265,20 @@ pub fn merge_ocr_lines(lines: &[OcrLineBox]) -> String {
         }
     }
 
-    winners.sort_by(|a, b| {
-        let same_row = (a.y - b.y).abs() <= 0.4 * a.h.min(b.h).max(1.0);
-        if same_row {
-            a.x.total_cmp(&b.x)
-        } else {
-            a.y.total_cmp(&b.y)
-        }
-    });
-
+    // Rows first, then across each row. "Same row" cannot be the sort's own comparison: A may share a row
+    // with B and B with C but not A with C, and the standard sort panics on such an order.
+    winners.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut start = 0;
+    while start < winners.len() {
+        let first = winners[start];
+        let len = winners[start..]
+            .iter()
+            .take_while(|l| l.y - first.y <= 0.4 * l.h.min(first.h).max(1.0))
+            .count()
+            .max(1); // a NaN position would match nothing, not even itself
+        winners[start..start + len].sort_by(|a, b| a.x.total_cmp(&b.x));
+        start += len;
+    }
     winners
         .into_iter()
         .map(|l| l.text.trim())
@@ -415,6 +420,37 @@ pub fn shared_ocr() -> &'static OnceLock<OcrWorker> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn line(text: String, x: f32, y: f32) -> OcrLineBox {
+        OcrLineBox { engine_idx: 0, lang_tag: "en-US".into(), text, x, y, w: 50.0, h: 20.0 }
+    }
+
+    #[test]
+    fn slanted_lines_do_not_crash_the_sort() {
+        // Lines so close that each shares a row with its neighbours but not with those further down.
+        // The standard sort notices only some of these orders, so try many (a fixed sequence).
+        let mut seed = 1u32;
+        let mut next = |max: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 16) % max) as f32
+        };
+        for _ in 0..500 {
+            let lines: Vec<OcrLineBox> =
+                (0..40).map(|i| line(format!("line{i}"), next(1000), next(60))).collect();
+            assert_eq!(merge_ocr_lines(&lines).lines().count(), 40);
+        }
+    }
+
+    #[test]
+    fn reads_rows_down_and_each_row_across() {
+        let lines = vec![
+            line("total".into(), 0.0, 41.0),
+            line("price".into(), 300.0, 10.0),
+            line("90".into(), 300.0, 38.0),
+            line("item".into(), 0.0, 14.0),
+        ];
+        assert_eq!(merge_ocr_lines(&lines), "item\nprice\ntotal\n90");
+    }
 
     #[test]
     fn detects_arabic_characters() {
