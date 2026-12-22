@@ -1,0 +1,5 @@
+HafaClip portable. Keep this file next to HafaClip.exe: it is what makes the app portable.
+Your history and settings are in the "data" folder here. To update, replace HafaClip.exe only.
+
+نسخة حافة المحمولة. أبقِ هذا الملف بجانب HafaClip.exe، فهو الذي يجعل التطبيق محمولًا.
+سجلك وإعداداتك في مجلد data هنا. وللتحديث استبدل HafaClip.exe وحده.

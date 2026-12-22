@@ -48,7 +48,7 @@ use version::fetch_latest_update;
 use win_utils::{
     apply_launch_at_login, cursor_and_logical_bounds, data_dir, install_noactivate_guard,
     installed_system_fonts, is_windows_dark_mode, open_path_in_shell, open_terminal_in,
-    place_window, set_window_focusable, show_in_folder, system_locale, window_hwnd,
+    place_window, portable_data_dir, prepare_portable, set_window_focusable, show_in_folder, system_locale, window_hwnd,
     windows_version_label, SingleInstanceGuard,
 };
 
@@ -1061,6 +1061,9 @@ fn event_line(what: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let dir = data_dir();
+    if portable_data_dir().is_some_and(|p| p == dir) && !prepare_portable(&dir) {
+        return;
+    }
     install_crash_log(dir.join("crash.log"));
     let Some(instance_guard) = SingleInstanceGuard::acquire(&dir) else {
         log_event("started while another copy runs; this one closed");

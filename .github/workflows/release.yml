@@ -70,15 +70,22 @@ jobs:
           $setup = "src-tauri/target/release/bundle/nsis/HafaClip_${v}_x64-setup.exe"
           if (-not (Test-Path $setup)) { throw "Missing $setup" }
           Copy-Item $setup "HafaClip.Setup.$v.exe"
+          # The portable copy is the same program with a marker file beside it.
+          New-Item -ItemType Directory portable/HafaClip | Out-Null
+          Copy-Item src-tauri/target/release/hafaclip.exe portable/HafaClip/HafaClip.exe
+          Copy-Item scripts/portable.txt portable/HafaClip/portable.txt
+          Compress-Archive portable/HafaClip "HafaClip.Portable.$v.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: hafaclip-installer
-          path: HafaClip.Setup.*.exe
+          path: |
+            HafaClip.Setup.*.exe
+            HafaClip.Portable.*.zip
 
       - name: Attach to the release
         if: ${{ env.TAG != '' }}
         shell: pwsh
         run: |
           $v = (Get-Content package.json | ConvertFrom-Json).version
-          gh release upload $env:TAG "HafaClip.Setup.$v.exe" --clobber
+          gh release upload $env:TAG "HafaClip.Setup.$v.exe" "HafaClip.Portable.$v.zip" --clobber

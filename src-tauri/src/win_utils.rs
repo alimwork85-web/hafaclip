@@ -23,19 +23,57 @@ use windows::Win32::UI::Shell::{
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowLongW, GetWindowRect, SetWindowLongW, GWL_EXSTYLE, MA_NOACTIVATE,
+    GetCursorPos, GetWindowLongW, GetWindowRect, MessageBoxW, SetWindowLongW, GWL_EXSTYLE,
+    MA_NOACTIVATE, MB_ICONWARNING, MB_RIGHT, MB_RTLREADING, MB_SETFOREGROUND, MB_TOPMOST,
     STYLESTRUCT, SWP_NOACTIVATE, SW_SHOWNORMAL, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY,
     WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 #[cfg(windows)]
 use windows::core::{HSTRING, PCWSTR};
 
-/// Returns the user data folder: `EDGE_CLIPBOARD_DATA` if set, otherwise `%APPDATA%\edge-clipboard`.
+/// The portable copy's data folder: `data` beside the program, when `portable.txt` is there too.
+pub fn portable_data_dir() -> Option<PathBuf> {
+    portable_data_in(std::env::current_exe().ok()?.parent()?)
+}
+
+fn portable_data_in(exe_dir: &Path) -> Option<PathBuf> {
+    exe_dir.join("portable.txt").is_file().then(|| exe_dir.join("data"))
+}
+
+/// Prepares the portable copy: WebView2 keeps its files in the data folder too.
+/// Returns false, after telling the user, when nothing can be saved there.
+pub fn prepare_portable(data: &Path) -> bool {
+    let probe = data.join(".write-test");
+    let writable = std::fs::create_dir_all(data).and_then(|_| std::fs::write(&probe, b"")).is_ok();
+    let _ = std::fs::remove_file(&probe);
+    if writable {
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("webview"));
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        let (text, direction) = if crate::i18n::resolve_lang("system", &system_locale()) == "ar" {
+            ("لا يمكن الحفظ في هذا المجلد. انقل مجلد HafaClip إلى مكان آخر ثم شغّله.", MB_RTLREADING | MB_RIGHT)
+        } else {
+            ("HafaClip cannot save in this folder. Move the HafaClip folder somewhere else, then start it again.", Default::default())
+        };
+        unsafe {
+            MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("HafaClip"), MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND | direction);
+        }
+    }
+    false
+}
+
+/// Returns the user data folder: `EDGE_CLIPBOARD_DATA` if set, then the portable copy's own folder,
+/// otherwise `%APPDATA%\edge-clipboard`.
 pub fn data_dir() -> PathBuf {
     if let Some(custom) = std::env::var_os("EDGE_CLIPBOARD_DATA") {
         if !custom.is_empty() {
             return PathBuf::from(custom);
         }
+    }
+    if let Some(portable) = portable_data_dir() {
+        return portable;
     }
     if let Some(appdata) = std::env::var_os("APPDATA") {
         return PathBuf::from(appdata).join("edge-clipboard");
@@ -127,7 +165,8 @@ pub fn system_locale() -> String {
 
 /// Adds or removes the HKCU Run startup entry (and drops the old "Edge Clipboard" entry).
 pub fn apply_launch_at_login(enabled: bool) {
-    if std::env::var_os("EDGE_CLIPBOARD_DATA").is_some() {
+    // A portable copy leaves nothing in the registry, nor touches the installed copy's entry.
+    if std::env::var_os("EDGE_CLIPBOARD_DATA").is_some() || portable_data_dir().is_some() {
         return;
     }
     #[cfg(windows)]
@@ -481,6 +520,16 @@ pub fn installed_system_fonts() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_only_with_its_marker_file() {
+        let dir = std::env::temp_dir().join(format!("hafaclip-portable-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(portable_data_in(&dir), None);
+        std::fs::write(dir.join("portable.txt"), "").unwrap();
+        assert_eq!(portable_data_in(&dir), Some(dir.join("data")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn clean_font_family_strips_format_and_style_suffixes() {

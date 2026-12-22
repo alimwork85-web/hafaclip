@@ -132,18 +132,13 @@ fn build_menu(
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT, tr(lang, "quit"), true, None::<&str>)?;
 
-    Menu::with_items(
-        app,
-        &[
-            &open_item,
-            &sep1,
-            &pause_item,
-            &edge_menu,
-            &startup_item,
-            &sep2,
-            &quit_item,
-        ],
-    )
+    let menu = Menu::with_items(app, &[&open_item, &sep1, &pause_item, &edge_menu])?;
+    // A portable copy never starts with Windows (see `apply_launch_at_login`).
+    if crate::win_utils::portable_data_dir().is_none() {
+        menu.append(&startup_item)?;
+    }
+    menu.append_items(&[&sep2, &quit_item])?;
+    Ok(menu)
 }
 
 pub fn handle_menu_event(app: &AppHandle, id: &str) {

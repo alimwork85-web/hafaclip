@@ -158,6 +158,8 @@ Can be turned off from the tray icon, and capturing can be paused on demand.
 
 > The installer is not code-signed, so Windows SmartScreen may warn the first time. Choose **More info → Run anyway**.
 
+**Portable:** download **`HafaClip.Portable.x.y.z.zip`** instead, extract it and run `HafaClip.exe`. History and settings stay in the `data` folder beside it. It does not start with Windows, and it needs WebView2 (part of Windows 11 and most Windows 10 PCs). To update, replace `HafaClip.exe` only.
+
 ## How to use
 
 | Action | How |
@@ -352,6 +354,8 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 3. يظهر المقبض على الحافة اليسرى من الشاشة، ويعمل التطبيق مع بدء Windows من الآن.
 
 > المثبّت غير موقّع رقميًا، لذلك قد يحذّرك Windows SmartScreen في المرة الأولى. اختر **مزيد من المعلومات ← التشغيل على أي حال**.
+
+**النسخة المحمولة:** نزّل **`HafaClip.Portable.x.y.z.zip`** بدلًا منه، وفك ضغطه، ثم شغّل `HafaClip.exe`. يبقى السجل والإعدادات في مجلد `data` بجانبه. ولا تعمل مع بدء Windows، وتحتاج إلى WebView2 (وهو في Windows 11 وأكثر أجهزة Windows 10). وللتحديث استبدل `HafaClip.exe` وحده.
 
 ### الخصوصية
 
