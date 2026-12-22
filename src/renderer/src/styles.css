@@ -124,6 +124,51 @@
   --shadow: rgba(90, 60, 20, 0.18);
   color-scheme: light;
 }
+:root[data-theme='rose'] {
+  --bg: rgb(253, 246, 249);
+  --border: rgba(120, 20, 70, 0.12);
+  --text: #3a1a2b;
+  --muted: #86566f;
+  --accent: #be185d;
+  --on-accent: #ffffff;
+  --fill: rgba(120, 20, 70, 0.045);
+  --fill-strong: rgba(120, 20, 70, 0.08);
+  --fill-hover: rgba(120, 20, 70, 0.1);
+  --scroll: rgba(120, 20, 70, 0.2);
+  --toast-bg: #ffffff;
+  --danger-text: #b42318;
+  --ok: #2f7a3a;
+  --shadow: rgba(120, 20, 70, 0.16);
+  color-scheme: light;
+}
+:root[data-theme='iris'] {
+  --bg: rgb(24, 18, 38);
+  --border: rgba(167, 139, 250, 0.14);
+  --text: #ede7fb;
+  --muted: #a197bd;
+  --accent: #a78bfa;
+  --on-accent: #1a1230;
+  --fill: rgba(167, 139, 250, 0.06);
+  --fill-strong: rgba(167, 139, 250, 0.1);
+  --fill-hover: rgba(167, 139, 250, 0.13);
+  --scroll: rgba(167, 139, 250, 0.2);
+  --toast-bg: #2a2142;
+  --shadow: rgba(0, 0, 0, 0.45);
+}
+:root[data-theme='ember'] {
+  --bg: rgb(30, 18, 14);
+  --border: rgba(251, 146, 60, 0.13);
+  --text: #f6e8e0;
+  --muted: #b39484;
+  --accent: #fb923c;
+  --on-accent: #1e120e;
+  --fill: rgba(251, 146, 60, 0.06);
+  --fill-strong: rgba(251, 146, 60, 0.1);
+  --fill-hover: rgba(251, 146, 60, 0.12);
+  --scroll: rgba(251, 146, 60, 0.18);
+  --toast-bg: #3a2419;
+  --shadow: rgba(0, 0, 0, 0.45);
+}
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; font-family: var(--font, 'Segoe UI Variable', 'Segoe UI', sans-serif); color: var(--text); user-select: none; }
 
@@ -376,6 +421,10 @@ header { position: relative; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 34px; font-size: 13px; }
 .setting-label { color: var(--text); }
 .swatches { margin-inline-start: auto; display: grid; grid-template-columns: repeat(5, 22px); gap: 8px; }
+/* Themes: lit orbs, the theme's background with its accent glowing through, in rows of six. */
+.swatches.themes { grid-template-columns: repeat(6, 26px); }
+.swatches.themes .swatch { width: 26px; height: 26px; background-origin: border-box !important; background-repeat: no-repeat !important; box-shadow: inset -2px -3px 6px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--border); }
+.swatches.themes .swatch.active { box-shadow: inset -2px -3px 6px rgba(0, 0, 0, 0.3), 0 0 0 2px var(--text); }
 .swatch {
   width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0;
   box-shadow: 0 0 0 1px var(--border); transition: transform 120ms var(--ease), scale 120ms var(--ease);

@@ -14,8 +14,14 @@ const THEME_PREVIEW = {
   paper: ['rgb(250, 248, 244)', '#2563eb'],
   ocean: ['rgb(12, 27, 42)', '#38bdf8'],
   forest: ['rgb(14, 30, 24)', '#34d399'],
-  sand: ['rgb(250, 245, 236)', '#c2410c']
+  sand: ['rgb(250, 245, 236)', '#c2410c'],
+  rose: ['rgb(253, 246, 249)', '#db2777'],
+  iris: ['rgb(24, 18, 38)', '#a78bfa'],
+  ember: ['rgb(30, 18, 14)', '#fb923c']
 }
+// A lit orb: a highlight at the top, the accent glowing from below, on the theme's background.
+const orb = (bg, accent) =>
+  `radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.75), transparent 34%), radial-gradient(circle at 68% 76%, ${accent}, transparent 72%), ${bg}`
 // The font names show in their own font, so the choice previews itself.
 // The font of copied text in cards; 'interface' follows the Font setting.
 export const TEXT_FONTS = {
@@ -179,7 +185,7 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
       <section className="settings-box">
         <div className="setting">
           <span className="setting-label">{t(lang, 'theme')}</span>
-          <div className="swatches" role="radiogroup" aria-label={t(lang, 'theme')}>
+          <div className="swatches themes" role="radiogroup" aria-label={t(lang, 'theme')}>
             {Object.entries(THEME_PREVIEW).map(([name, [bg, accent]]) => (
               <button
                 key={name}
@@ -188,7 +194,7 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
                 aria-label={t(lang, `opt.${name}`)}
                 title={t(lang, `opt.${name}`)}
                 className={`swatch${settings.theme === name ? ' active' : ''}`}
-                style={{ background: `linear-gradient(135deg, ${bg} 50%, ${accent} 50%)` }}
+                style={{ background: orb(bg, accent) }}
                 onClick={() => onChange({ theme: name })}
               />
             ))}

@@ -111,7 +111,9 @@ impl Default for Settings {
     }
 }
 
-pub const VALID_THEMES: &[&str] = &["light", "dark", "oled", "slate", "paper", "ocean", "forest", "sand"];
+pub const VALID_THEMES: &[&str] = &[
+    "light", "dark", "oled", "slate", "paper", "ocean", "forest", "sand", "rose", "iris", "ember",
+];
 const VALID_COLORS: &[&str] = &[
     "theme", "purple", "blue", "green", "yellow", "orange", "red", "pink", "black", "white",
     "teal", "cyan", "gold", "crimson",
@@ -357,7 +359,7 @@ mod tests {
     #[test]
     fn validates_new_themes_text_font_and_custom_font() {
         let mut s = Settings::default();
-        for theme in ["oled", "slate", "paper"] {
+        for theme in ["oled", "slate", "paper", "rose", "iris", "ember"] {
             let patch: serde_json::Map<String, Value> =
                 serde_json::from_str(&format!(r#"{{"theme":"{theme}"}}"#)).unwrap();
             apply_settings_patch(&mut s, &patch);
