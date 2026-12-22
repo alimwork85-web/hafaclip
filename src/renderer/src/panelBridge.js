@@ -58,6 +58,7 @@ if (!window.panel) {
     pinItem: (id, pinned) => invoke('items_pin', { id, pinned }),
     setSlot: (id, slot) => invoke('items_slot', { id, slot }),
     setTag: (id, tag) => invoke('items_tag', { id, tag }),
+    renameTag: (from, to) => invoke('items_rename_tag', { from, to }),
     pastePart: (id, partId) => invoke('items_paste_part', { id, partId }),
     renameGroup: (id, name) => invoke('items_rename', { id, name }),
     extractPart: (id, partId) => invoke('items_extract', { id, partId }),

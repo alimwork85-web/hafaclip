@@ -495,6 +495,30 @@ export default function App() {
   const activeCat = currentFileFilter ?? tab
   const tags = [...new Set(items.filter((i) => inCategory(i, activeCat) && i.tag).map((i) => i.tag))]
   const currentTag = activeTag && tags.includes(activeTag) ? activeTag : null
+  // The chosen tag can be renamed (on every snippet) or removed from all of them, which asks first.
+  const [tagDraft, setTagDraft] = useState(null)
+  const [confirmUntag, setConfirmUntag] = useState(false)
+  useEffect(() => {
+    if (!confirmUntag) return
+    const t = setTimeout(() => setConfirmUntag(false), 3000)
+    return () => clearTimeout(t)
+  }, [confirmUntag])
+  const renameTag = (to) => {
+    const from = currentTag
+    setTagDraft(null)
+    const clean = to.trim().replace(/^#+/, '').trim().slice(0, 24)
+    if (!from || clean === from) return
+    window.panel.renameTag(from, clean)
+    setActiveTag(clean || null)
+  }
+  const untag = () => {
+    if (!confirmUntag) return setConfirmUntag(true)
+    const n = items.filter((i) => i.tag === currentTag).length
+    setConfirmUntag(false)
+    window.panel.renameTag(currentTag, '')
+    setActiveTag(null)
+    setToast({ text: tr('tagRemoved', n), tone: 'ok' })
+  }
   const visible = items.filter((i) => inCategory(i, activeCat) && (!currentTag || i.tag === currentTag) && (!q || matches(i, q)))
   // Numbered cards lead the pinned section in number order; the rest keep their order.
   const pinned = visible.filter((i) => i.pinned).sort((a, b) => (a.slot ?? 10) - (b.slot ?? 10))
@@ -698,11 +722,50 @@ export default function App() {
             <button className={!currentTag ? 'active' : ''} onClick={() => refilter(setActiveTag, null)}>
               {tr('allTags')}
             </button>
-            {tags.map((tag) => (
-              <button key={tag} dir="auto" className={currentTag === tag ? 'active' : ''} onClick={() => refilter(setActiveTag, currentTag === tag ? null : tag)}>
-                #{tag}
-              </button>
-            ))}
+            {tags.map((tag) =>
+              currentTag === tag && tagDraft !== null ? (
+                <input
+                  key={tag}
+                  className="tag-rename"
+                  dir="auto"
+                  autoFocus
+                  maxLength={24}
+                  value={tagDraft}
+                  aria-label={tr('renameTag')}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation()
+                    if (e.key === 'Enter') renameTag(tagDraft)
+                    else if (e.key === 'Escape') setTagDraft(null)
+                  }}
+                  onBlur={() => renameTag(tagDraft)}
+                />
+              ) : (
+                <span key={tag} className={`tag-chip${currentTag === tag ? ' chosen' : ''}`}>
+                  <button dir="auto" className={currentTag === tag ? 'active' : ''} onClick={() => (setConfirmUntag(false), refilter(setActiveTag, currentTag === tag ? null : tag))}>
+                    #{tag}
+                  </button>
+                  {currentTag === tag && (
+                    <>
+                      <button className="tag-tool" title={tr('renameTag')} aria-label={tr('renameTag')} onClick={() => (setConfirmUntag(false), setTagDraft(tag))}>
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />
+                        </svg>
+                      </button>
+                      <button className={`tag-tool${confirmUntag ? ' confirm' : ''}`} title={tr('removeTag')} aria-label={tr('removeTag')} onClick={untag}>
+                        {confirmUntag ? (
+                          tr('confirm')
+                        ) : (
+                          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                            <path d="M6 6l12 12M18 6L6 18" />
+                          </svg>
+                        )}
+                      </button>
+                    </>
+                  )}
+                </span>
+              )
+            )}
           </div>
         )}
         {visible.length ? (

@@ -261,14 +261,28 @@ pub fn pin_item(items: Vec<HistoryItem>, id: &str, pinned: bool) -> Vec<HistoryI
 }
 
 /// Sets or clears a quick tag on an item; setting a tag also pins the item.
+/// A tag as stored: no surrounding spaces or leading '#', at most 24 characters.
+fn clean_tag(tag: &str) -> String {
+    tag.trim().trim_start_matches('#').trim().chars().take(24).collect()
+}
+
+/// Renames a tag on every item that has it; an empty name removes it. Pins stay as they are,
+/// so items a tag pinned are not left to the history limit.
+pub fn rename_tag(items: Vec<HistoryItem>, from: &str, to: &str) -> Vec<HistoryItem> {
+    let clean = clean_tag(to);
+    items
+        .into_iter()
+        .map(|mut item| {
+            if item.tag.as_deref() == Some(from) {
+                item.tag = (!clean.is_empty()).then(|| clean.clone());
+            }
+            item
+        })
+        .collect()
+}
+
 pub fn set_tag(items: Vec<HistoryItem>, id: &str, tag: &str) -> Vec<HistoryItem> {
-    let clean: String = tag
-        .trim()
-        .trim_start_matches('#')
-        .trim()
-        .chars()
-        .take(24)
-        .collect();
+    let clean = clean_tag(tag);
     items
         .into_iter()
         .map(|mut item| {
@@ -299,6 +313,22 @@ mod tests {
             tag: None,
             data: ItemData::Text { text: t.into() },
         }
+    }
+
+    #[test]
+    fn renaming_or_removing_a_tag_reaches_every_item_and_keeps_pins() {
+        let tagged = |id: &str, tag: Option<&str>| {
+            let mut i = text(id, 0, true);
+            i.tag = tag.map(Into::into);
+            i
+        };
+        let items = vec![tagged("a", Some("ااا")), tagged("b", Some("ااا")), tagged("c", Some("work"))];
+        let renamed = rename_tag(items, "ااا", " #عمل ");
+        let tags: Vec<_> = renamed.iter().map(|i| i.tag.as_deref()).collect();
+        assert_eq!(tags, vec![Some("عمل"), Some("عمل"), Some("work")]);
+        let removed = rename_tag(renamed, "عمل", "");
+        assert_eq!(removed.iter().map(|i| i.tag.as_deref()).collect::<Vec<_>>(), vec![None, None, Some("work")]);
+        assert!(removed.iter().all(|i| i.pinned));
     }
 
     #[test]
