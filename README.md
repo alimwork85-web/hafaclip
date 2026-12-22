@@ -162,7 +162,50 @@ Can be turned off from the tray icon, and capturing can be paused on demand.
 
 > The installer is not code-signed, so Windows SmartScreen may warn the first time. Choose **More info → Run anyway**.
 
-**Portable:** download **`HafaClip.Portable.x.y.z.zip`** instead, extract it and run `HafaClip.exe`. History and settings stay in the `data` folder beside it. It does not start with Windows, and it needs WebView2 (part of Windows 11 and most Windows 10 PCs). To update, replace `HafaClip.exe` only.
+### Portable version
+
+Download **`HafaClip.Portable.x.y.z.zip`** from the [latest release](https://github.com/alimwork85-web/hafaclip/releases/latest), extract it and run `HafaClip.exe`. It is the same program as the installed one, with a small `portable.txt` file beside it that tells it to keep everything in its own folder.
+
+| Good | Not so good |
+|---|---|
+| Nothing to install, and no admin rights | It does not start with Windows |
+| History, images and settings stay in the `data` folder beside it | You update it yourself: replace `HafaClip.exe` and keep the rest |
+| HafaClip writes nothing to the registry | No Start menu or desktop shortcut |
+| Moving to another PC or a fresh Windows means closing it and copying one folder | The folder must allow writing, so not Program Files |
+| Runs from a USB drive | The history is not encrypted: whoever finds the drive can read what you copied |
+
+Like the installed version, it needs WebView2, which is part of Windows 11 and most Windows 10 PCs. Use one version or the other: if both run at once, each keeps its own history and they compete for the same shortcut.
+
+**Which one?** On your own PC, the installer. For a USB drive, or a PC where you would rather not install anything, the portable one.
+
+## Is it a virus?
+
+No, but a few antivirus engines do flag the installer, so here is the full result and not only the good half. These are the 4.6.0 files, scanned on VirusTotal on December 22, 2026.
+
+**Installer: 3 of 68 engines flag it** (Arctic Wolf, SecureAge and Trapmine). Microsoft, Kaspersky and BitDefender do not. [See the live result](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
+
+<img src="assets/screenshots/virustotal-setup.png" width="720" alt="VirusTotal result for HafaClip.Setup.4.6.0.exe: 3 of 68 engines flag it, Arctic Wolf, SecureAge and Trapmine">
+
+**Portable ZIP: 0 of 68.** Those three engines did not scan the ZIP at all, so this does not mean it is cleaner than the installer. [See the live result](https://www.virustotal.com/gui/file/5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83/detection)
+
+<img src="assets/screenshots/virustotal-portable.png" width="720" alt="VirusTotal result for HafaClip.Portable.4.6.0.zip: no engine out of 68 flags it">
+
+**Why would they flag it?** We believe these are false positives. HafaClip is new, it is not code-signed, and its job looks suspicious from the outside: it watches the clipboard and pastes into other programs. The optional Win+V setting, off by default, also watches for the V key.
+
+**You do not have to take our word for it:**
+
+- **Read the code.** All of it is in this repository.
+- **See where the files come from.** GitHub builds them from this code, not our own PC: [the 4.6.0 build](https://github.com/alimwork85-web/hafaclip/actions/runs/51165295989).
+- **Check your download.** In PowerShell, run `Get-FileHash HafaClip.Setup.4.6.0.exe` and compare:
+
+  | File | SHA-256 |
+  |---|---|
+  | `HafaClip.Setup.4.6.0.exe` | `41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9` |
+  | `HafaClip.Portable.4.6.0.zip` | `5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83` |
+
+- **Scan it yourself** on [VirusTotal](https://www.virustotal.com). Numbers can change a little over time as engines update.
+
+Found something in the code that worries you? [Open an issue](https://github.com/alimwork85-web/hafaclip/issues/new).
 
 ## How to use
 
@@ -363,7 +406,50 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 > المثبّت غير موقّع رقميًا، لذلك قد يحذّرك Windows SmartScreen في المرة الأولى. اختر **مزيد من المعلومات ← التشغيل على أي حال**.
 
-**النسخة المحمولة:** نزّل **`HafaClip.Portable.x.y.z.zip`** بدلًا منه، وفك ضغطه، ثم شغّل `HafaClip.exe`. يبقى السجل والإعدادات في مجلد `data` بجانبه. ولا تعمل مع بدء Windows، وتحتاج إلى WebView2 (وهو في Windows 11 وأكثر أجهزة Windows 10). وللتحديث استبدل `HafaClip.exe` وحده.
+### النسخة المحمولة
+
+نزّل **`HafaClip.Portable.x.y.z.zip`** من [آخر إصدار](https://github.com/alimwork85-web/hafaclip/releases/latest)، وفك ضغطه، ثم شغّل `HafaClip.exe`. وهو البرنامج المثبَّت نفسه، ومعه ملف صغير اسمه `portable.txt` يجعله يحفظ كل شيء في مجلده.
+
+| المزايا | العيوب |
+|---|---|
+| بلا تثبيت ولا صلاحيات مدير | لا تعمل مع بدء Windows |
+| السجل والصور والإعدادات في مجلد `data` بجانبها | تحدّثها بنفسك: استبدل `HafaClip.exe` وأبقِ الباقي |
+| لا يكتب حافة شيئًا في سجل النظام (Registry) | لا اختصار لها في قائمة ابدأ ولا على سطح المكتب |
+| تنتقل إلى جهاز آخر أو Windows جديد بإغلاقها ونسخ مجلد واحد | يجب أن يقبل المجلد الكتابة، فلا تضعها في Program Files |
+| تعمل من ذاكرة USB | السجل غير مشفّر: من وجد الذاكرة قرأ ما نسخته |
+
+وتحتاج كالنسخة المثبّتة إلى WebView2، وهو في Windows 11 وأكثر أجهزة Windows 10. واستعمل إحدى النسختين لا كلتيهما: إن عملتا معًا حفظت كل واحدة سجلًا وحدها، وتنازعتا الاختصار نفسه.
+
+**أيهما تختار؟** لجهازك الخاص: المثبّت. ولذاكرة USB أو لجهاز لا تريد التثبيت عليه: المحمولة.
+
+### هل فيه فيروس؟
+
+لا، لكن قلة من برامج الحماية تعترض على المثبّت، فهذه النتيجة كاملة لا نصفها الحسن وحده. الملفان من الإصدار 4.6.0، وفُحصا في VirusTotal يوم 22 ديسمبر 2026.
+
+**المثبّت: اعترض عليه 3 من 68** (Arctic Wolf وSecureAge وTrapmine). ولم يعترض Microsoft ولا Kaspersky ولا BitDefender. [افتح النتيجة في VirusTotal](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
+
+<img src="assets/screenshots/virustotal-setup.png" width="720" alt="نتيجة VirusTotal للمثبّت 4.6.0: اعترض 3 من 68، وهم Arctic Wolf وSecureAge وTrapmine">
+
+**النسخة المحمولة: 0 من 68.** لكن الثلاثة المعترضين لم يفحصوا ملف ZIP أصلًا، فلا يعني الصفر أنها أنظف من المثبّت. [افتح النتيجة في VirusTotal](https://www.virustotal.com/gui/file/5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83/detection)
+
+<img src="assets/screenshots/virustotal-portable.png" width="720" alt="نتيجة VirusTotal للنسخة المحمولة 4.6.0: لم يعترض أحد من 68">
+
+**فلماذا يعترضون؟** نرى أنه إنذار كاذب. فحافة برنامج جديد غير موقّع رقميًا، وعمله يبدو مريبًا لمن ينظر من الخارج: يراقب الحافظة ويلصق في البرامج الأخرى. وخيار Win+V، وهو مطفأ أصلًا، يراقب مفتاح V أيضًا.
+
+**ولا تكتفِ بكلامنا:**
+
+- **اقرأ الشيفرة:** كلها في هذا المستودع.
+- **انظر من أين جاء الملفان:** يبنيهما GitHub من هذه الشيفرة، لا جهازنا: [بناء 4.6.0](https://github.com/alimwork85-web/hafaclip/actions/runs/51165295989).
+- **تحقق من ملفك:** شغّل في PowerShell الأمر `Get-FileHash HafaClip.Setup.4.6.0.exe` وقارن الناتج:
+
+  | الملف | SHA-256 |
+  |---|---|
+  | `HafaClip.Setup.4.6.0.exe` | `41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9` |
+  | `HafaClip.Portable.4.6.0.zip` | `5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83` |
+
+- **افحصه بنفسك** في [VirusTotal](https://www.virustotal.com). وقد تتغير الأرقام قليلًا مع الوقت.
+
+وإن وجدت في الشيفرة ما يقلقك [فافتح بلاغًا](https://github.com/alimwork85-web/hafaclip/issues/new).
 
 ### الخصوصية
 
