@@ -82,7 +82,12 @@ for _ in range(120):
     if h:
         break
 check("window appears", h, h)
-time.sleep(6)  # first start: WebView2 sets up its profile
+# The window exists hidden until the app has set it up; on a first start WebView2 builds its profile.
+t0 = time.time()
+while h and not u.IsWindowVisible(h) and time.time() - t0 < 90:
+    time.sleep(0.25)
+check("window is shown", h and u.IsWindowVisible(h), f"{time.time() - t0:.1f}s after it was created")
+time.sleep(2)
 
 
 def style():
