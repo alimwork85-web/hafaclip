@@ -1,8 +1,10 @@
 use crate::history::{
-    add_item, assign_slot, clear_unpinned, extract_part, merge_items, pin_item, prune_items,
+    add_item, assign_slot, clear_unpinned, extract_part, import_items, merge_items, pin_item, prune_items,
     rename_tag, set_tag, split_item, HISTORY_LIMIT,
 };
+use crate::backup::{adopt_images, Staged};
 use crate::types::{HistoryItem, ItemData};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -359,6 +361,46 @@ impl HistoryStore {
             guard.items = kept;
         }
         dropped
+    }
+
+    /// What merging would do: how many items it adds, and how many of the present ones it drops.
+    pub fn preview_import(&self, incoming: &[HistoryItem]) -> (usize, usize) {
+        let guard = self.inner.0.lock().unwrap();
+        let here: HashSet<&str> = guard.items.iter().map(|i| i.id.as_str()).collect();
+        let (limit, days) = (guard.rules.limit, guard.rules.max_age_days);
+        let (kept, evicted) = import_items(guard.items.clone(), incoming.to_vec(), limit, days, now_ms());
+        (
+            kept.iter().filter(|i| !here.contains(i.id.as_str())).count(),
+            evicted.iter().filter(|i| here.contains(i.id.as_str())).count(),
+        )
+    }
+
+    /// Merges a checked backup into the history, or puts it in the history's place, and saves at once.
+    /// On an error nothing has changed.
+    pub fn import(&self, staged: &Staged, replace: bool) -> std::io::Result<Vec<HistoryItem>> {
+        let mut guard = self.inner.0.lock().unwrap();
+        let (mut kept, evicted) = if replace {
+            // Not pruned here: the backup's own limits come with its settings.
+            (staged.items.clone(), guard.items.clone())
+        } else {
+            let (limit, days) = (guard.rules.limit, guard.rules.max_age_days);
+            import_items(guard.items.clone(), staged.items.clone(), limit, days, now_ms())
+        };
+        let new: HashSet<&str> = staged.items.iter().map(|i| i.id.as_str()).collect();
+        let images_dir = guard.data_dir.join("images");
+        let mut copied = Vec::new();
+        for item in kept.iter_mut().filter(|i| new.contains(i.id.as_str())) {
+            if let Err(err) = adopt_images(item, &staged.dir, &images_dir, &mut copied) {
+                copied.iter().for_each(|f| drop(fs::remove_file(f)));
+                return Err(err);
+            }
+        }
+        let gone = evicted.into_iter().filter(|i| !new.contains(i.id.as_str())).collect();
+        self.commit(&mut guard, kept, gone);
+        let items = guard.items.clone();
+        drop(guard);
+        self.flush();
+        Ok(items)
     }
 
     pub fn clear_history(&self) -> Vec<HistoryItem> {

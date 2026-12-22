@@ -1,4 +1,5 @@
 use crate::types::{HistoryItem, ItemData};
+use std::collections::HashSet;
 
 pub const HISTORY_LIMIT: usize = 1000;
 
@@ -69,6 +70,28 @@ pub fn prune_items(
         }
     }
     (kept, evicted)
+}
+
+/// Adds the `incoming` items whose content is not in the history yet, newest first, within the limits.
+/// Returns `(kept, evicted)`; an Alt+N number already in use stays with its owner.
+pub fn import_items(
+    items: Vec<HistoryItem>,
+    incoming: Vec<HistoryItem>,
+    limit: usize,
+    max_age_days: u64,
+    now_ms: i64,
+) -> (Vec<HistoryItem>, Vec<HistoryItem>) {
+    let mut seen: HashSet<String> = items.iter().map(signature_of).collect();
+    let mut slots: HashSet<u8> = items.iter().filter_map(|i| i.slot).collect();
+    let mut next = items;
+    for mut item in incoming {
+        if seen.insert(signature_of(&item)) {
+            item.slot = item.slot.filter(|s| slots.insert(*s));
+            next.push(item);
+        }
+    }
+    next.sort_by_key(|i| std::cmp::Reverse(i.created_at));
+    prune_items(next, limit, max_age_days, now_ms)
 }
 
 /// Drops all unpinned items and returns `(kept, evicted)`.

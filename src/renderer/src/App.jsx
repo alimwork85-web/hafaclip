@@ -671,7 +671,7 @@ export default function App() {
           </div>
         )}
         {tab === 'settings' ? (
-          <SettingsPanel lang={lang} settings={settings} items={items} onChange={updateSettings} />
+          <SettingsPanel lang={lang} settings={settings} items={items} onChange={updateSettings} heldOpen={stayOpen} onHoldOpen={setStayOpen} />
         ) : tab === 'emoji' ? (
           <EmojiPanel lang={lang} onPick={pasteEmoji} />
         ) : (

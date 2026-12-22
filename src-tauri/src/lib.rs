@@ -1,4 +1,5 @@
 mod accent;
+mod backup;
 mod clipboard;
 mod drag;
 mod history;
@@ -47,7 +48,7 @@ use uuid::Uuid;
 use version::fetch_latest_update;
 use win_utils::{
     apply_launch_at_login, cursor_and_logical_bounds, data_dir, install_noactivate_guard,
-    installed_system_fonts, is_windows_dark_mode, open_path_in_shell, open_terminal_in,
+    installed_system_fonts, is_windows_dark_mode, open_path_in_shell, open_terminal_in, pick_zip,
     place_window, portable_data_dir, prepare_portable, set_window_focusable, show_in_folder, system_locale, window_hwnd,
     windows_version_label, SingleInstanceGuard,
 };
@@ -466,6 +467,123 @@ fn update_open() {
 #[tauri::command]
 fn data_open(state: tauri::State<AppState>) {
     open_path_in_shell(&state.store.data_dir().to_string_lossy());
+}
+
+/// The checked backup waiting for the user to merge it, put it in place of the history, or cancel.
+#[derive(Default)]
+struct PendingImport(Mutex<Option<backup::Staged>>);
+
+/// Shows the file window with the panel held open: otherwise the panel closes as it loses the focus.
+fn pick_backup(app: &AppHandle, save_as: Option<&str>) -> Option<PathBuf> {
+    let owner = {
+        let state = app.state::<AppState>();
+        let mut ws = state.window_state.lock().unwrap();
+        ws.stay_open = true;
+        ws.own_hwnd
+    };
+    pick_zip(owner, save_as)
+}
+
+fn failed(error: &str) -> serde_json::Value {
+    serde_json::json!({ "ok": false, "error": error })
+}
+
+/// Runs work that may take seconds away from the window's thread.
+async fn in_background(work: impl FnOnce() -> serde_json::Value + Send + 'static) -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(work).await.unwrap_or_else(|_| failed("Something went wrong"))
+}
+
+fn export_to(app: &AppHandle, dest: &Path) -> std::io::Result<usize> {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().unwrap().clone();
+    backup::export(&state.store.get_items(), &settings, &state.store.images_dir(), dest)
+}
+
+#[tauri::command]
+async fn backup_export(app: AppHandle) -> serde_json::Value {
+    in_background(move || {
+        let name = format!("HafaClip-backup-{}.zip", &local_time()[..10]);
+        let Some(dest) = pick_backup(&app, Some(&name)) else {
+            return serde_json::json!({ "ok": true, "cancelled": true });
+        };
+        match export_to(&app, &dest) {
+            Ok(count) => serde_json::json!({ "ok": true, "count": count }),
+            Err(err) => {
+                eprintln!("[backup] export failed: {err}");
+                failed("Could not save the backup")
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn backup_open(app: AppHandle) -> serde_json::Value {
+    in_background(move || {
+        let Some(file) = pick_backup(&app, None) else {
+            return serde_json::json!({ "ok": true, "cancelled": true });
+        };
+        let store = Arc::clone(&app.state::<AppState>().store);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        match backup::open(&file, &store.data_dir().join("temp"), now) {
+            Ok(staged) => {
+                let (added, dropped) = store.preview_import(&staged.items);
+                let total = staged.items.len();
+                *app.state::<PendingImport>().0.lock().unwrap() = Some(staged);
+                serde_json::json!({ "ok": true, "total": total, "added": added, "dropped": dropped })
+            }
+            Err(error) => failed(error),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+fn backup_cancel(pending: tauri::State<PendingImport>) {
+    pending.0.lock().unwrap().take();
+}
+
+#[tauri::command]
+async fn backup_apply(app: AppHandle, win: WebviewWindow, replace: bool) -> serde_json::Value {
+    const FAILED: &str = "Could not import the backup; nothing was changed";
+    let Some(staged) = app.state::<PendingImport>().0.lock().unwrap().take() else {
+        return failed(FAILED);
+    };
+    let settings = replace.then(|| staged.settings.clone());
+    let handle = app.clone();
+    let result = in_background(move || {
+        let store = Arc::clone(&handle.state::<AppState>().store);
+        if replace {
+            // Replacing is only offered with a way back.
+            let folder = store.data_dir().join("backups");
+            let name = format!("before-import-{}.zip", local_time().replace(':', "-").replace(' ', "_"));
+            if fs::create_dir_all(&folder).and_then(|_| export_to(&handle, &folder.join(name))).is_err() {
+                return failed(FAILED);
+            }
+        }
+        match store.import(&staged, replace) {
+            Ok(items) => {
+                push_items(&handle, &items);
+                let count = items.iter().filter(|i| staged.items.iter().any(|s| s.id == i.id)).count();
+                serde_json::json!({ "ok": true, "count": count })
+            }
+            Err(err) => {
+                eprintln!("[backup] import failed: {err}");
+                failed(FAILED)
+            }
+        }
+    })
+    .await;
+    if let (Some(settings), Some(true)) = (settings, result["ok"].as_bool()) {
+        // The same checks as a change made in Settings; whatever is not valid stays as it was.
+        // Starting with Windows belongs to this PC, not to the backup.
+        if let Some(shortcut) = settings["shortcut"].as_str() {
+            shortcut_set(app.clone(), shortcut.to_string()).await;
+        }
+        let updated = settings_set(app.clone(), win, app.state(), settings);
+        let _ = app.emit("settings:changed", &updated);
+    }
+    result
 }
 
 #[tauri::command]
@@ -1157,6 +1275,7 @@ pub fn run() {
                 .expect("main window missing");
             let own_hwnd = window_hwnd(&win);
 
+            app.manage(PendingImport::default());
             app.manage(AppState {
                 store,
                 watcher,
@@ -1241,6 +1360,10 @@ pub fn run() {
             update_get,
             update_open,
             data_open,
+            backup_export,
+            backup_open,
+            backup_apply,
+            backup_cancel,
             accent_get,
             app_diagnostics,
             items_copy,

@@ -19,7 +19,15 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
-    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
+    DefSubclassProc, FileOpenDialog, FileSaveDialog, IFileDialog, RemoveWindowSubclass,
+    SetWindowSubclass, ShellExecuteW, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH,
+};
+#[cfg(windows)]
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+#[cfg(windows)]
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -195,6 +203,43 @@ pub fn apply_launch_at_login(enabled: bool) {
     #[cfg(not(windows))]
     {
         let _ = enabled;
+    }
+}
+
+/// Windows' own file window for a ZIP: where to save one named `save_as`, or which one to open.
+/// Blocks until it closes; `None` when the user cancels.
+pub fn pick_zip(owner: isize, save_as: Option<&str>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let picked = (|| -> windows::core::Result<PathBuf> {
+            let kind = if save_as.is_some() { &FileSaveDialog } else { &FileOpenDialog };
+            let dialog: IFileDialog = CoCreateInstance(kind, None, CLSCTX_INPROC_SERVER)?;
+            let (label, pattern) = (HSTRING::from("ZIP"), HSTRING::from("*.zip"));
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+                pszName: PCWSTR(label.as_ptr()),
+                pszSpec: PCWSTR(pattern.as_ptr()),
+            }])?;
+            dialog.SetDefaultExtension(&HSTRING::from("zip"))?;
+            if let Some(name) = save_as {
+                dialog.SetFileName(&HSTRING::from(name))?;
+            }
+            dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM)?;
+            dialog.Show(Some(HWND(owner as *mut _)))?;
+            let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let picked = PathBuf::from(path.to_string().unwrap_or_default());
+            CoTaskMemFree(Some(path.0 as *const _));
+            Ok(picked)
+        })();
+        if com.is_ok() {
+            CoUninitialize();
+        }
+        picked.ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (owner, save_as);
+        None
     }
 }
 

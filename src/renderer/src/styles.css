@@ -500,6 +500,7 @@ kbd {
 .segmented { flex-wrap: nowrap; }
 .settings-note { font-size: 13px; color: var(--danger-text); margin-top: -4px; }
 .settings-note.info { color: var(--muted); }
+.backup-choice { display: flex; flex-direction: column; gap: 12px; }
 .update-bar span { color: var(--accent); font-weight: 600; }
 .app-chips { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .app-chips button {
@@ -519,6 +520,7 @@ kbd {
 .keys button {
   font: inherit; font-size: 13px; color: var(--accent); background: none; border: none; cursor: pointer; padding: 2px 4px; margin-inline-start: 4px;
 }
+.keys button:disabled { opacity: 0.45; cursor: default; }
 .keys button:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
 .keys-list { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 

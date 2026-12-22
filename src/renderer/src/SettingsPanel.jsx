@@ -125,7 +125,95 @@ function ShortcutSetting({ lang, shortcut }) {
   )
 }
 
-export default function SettingsPanel({ lang, settings, items, onChange }) {
+/** Export and import of one backup file. `onHoldOpen` keeps the panel open while the file window or a choice is up. */
+function BackupSetting({ lang, count, heldOpen, onHoldOpen }) {
+  const [busy, setBusy] = useState(false)
+  const [found, setFound] = useState(null) // a checked file waiting for merge, replace or cancel
+  const [sure, setSure] = useState(false) // replacing takes a second click
+  const [note, setNote] = useState(null)
+  const choice = useRef(null)
+  useEffect(() => {
+    choice.current?.scrollIntoView({ block: 'nearest' }) // braces: it returns a promise, which React would take for a cleanup
+  }, [found, sure])
+  const letGo = useRef(null)
+  const before = useRef(null) // whether the user had the panel locked open; null while we do not hold it
+  const release = () => {
+    clearTimeout(letGo.current)
+    if (before.current !== null) onHoldOpen(before.current)
+    before.current = null
+  }
+  useEffect(() => () => {
+    release()
+    window.panel.cancelBackup()
+  }, [])
+
+  const run = async (action) => {
+    clearTimeout(letGo.current)
+    setNote(null)
+    setBusy(true)
+    before.current ??= heldOpen
+    onHoldOpen(true)
+    const r = await action().catch(() => ({ ok: false, error: 'Something went wrong' }))
+    setBusy(false)
+    return r
+  }
+  // The cursor is wherever the file window was, so the panel stays a moment for its message to be read.
+  const finish = (text, error = false) => {
+    setFound(null)
+    setSure(false)
+    if (text) setNote({ text, error })
+    letGo.current = setTimeout(release, text ? 5000 : 0)
+  }
+  const exportFile = async () => {
+    const r = await run(window.panel.exportBackup)
+    if (!r.ok) return finish(t(lang, r.error), true)
+    finish(r.cancelled ? null : t(lang, 'backupSaved', r.count))
+  }
+  const importFile = async () => {
+    const r = await run(window.panel.openBackup)
+    if (!r.ok) return finish(t(lang, r.error), true)
+    if (r.cancelled) return finish(null)
+    setFound(r)
+  }
+  const apply = async (replace) => {
+    if (replace && !sure) return setSure(true)
+    const r = await run(() => window.panel.applyBackup(replace))
+    if (!r.ok) return finish(t(lang, r.error), true)
+    finish(t(lang, replace ? 'backupReplaced' : 'backupMerged', r.count))
+  }
+
+  return (
+    <>
+      <div className="setting">
+        <span className="setting-label">{t(lang, 'backup')}</span>
+        <span className="keys">
+          <button disabled={busy || !!found} onClick={exportFile}>{t(lang, 'exportBackup')}</button>
+          <button disabled={busy || !!found} onClick={importFile}>{t(lang, 'importBackup')}</button>
+        </span>
+      </div>
+      {found ? (
+        <div className="backup-choice" role="group" aria-label={t(lang, 'importBackup')} ref={choice}>
+          <p className="settings-note info">{t(lang, 'backupFound', found.total, found.added)}</p>
+          {found.dropped > 0 && <p className="settings-note">{t(lang, 'backupDrops', found.dropped)}</p>}
+          {sure && <p className="settings-note" role="alert">{t(lang, 'backupReplaceWarn', count)}</p>}
+          <div className="setting">
+            <span className="keys">
+              <button disabled={busy || !found.added} onClick={() => apply(false)}>{t(lang, 'backupMerge')}</button>
+              <button disabled={busy} onClick={() => apply(true)}>{t(lang, 'backupReplace')}</button>
+              <button disabled={busy} onClick={() => (window.panel.cancelBackup(), finish(null))}>{t(lang, 'cancel')}</button>
+            </span>
+          </div>
+        </div>
+      ) : note ? (
+        <p className={`settings-note${note.error ? '' : ' info'}`} role="status">{note.text}</p>
+      ) : (
+        <p className="settings-note info">{t(lang, 'backupHint')}</p>
+      )}
+    </>
+  )
+}
+
+export default function SettingsPanel({ lang, settings, items, onChange, heldOpen, onHoldOpen }) {
   // Lowering the history limit or turning on auto-delete removes items, so it takes a second click.
   const [pending, setPending] = useState(null)
   const [diagCopied, setDiagCopied] = useState(false)
@@ -361,6 +449,7 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
           )}
         </div>
         {appsOpen && <p className="settings-note info">{t(lang, knownApps.length ? 'ignoreAppsHint' : 'ignoreAppsEmpty')}</p>}
+        <BackupSetting lang={lang} count={items.length} heldOpen={heldOpen} onHoldOpen={onHoldOpen} />
         <div className="setting">
           <span className="setting-label">{t(lang, 'dataFolder')}</span>
           <button className="link-button" onClick={() => window.panel.openDataFolder()}>{t(lang, 'openFolder')}</button>
