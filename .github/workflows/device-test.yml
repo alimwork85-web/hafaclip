@@ -24,7 +24,7 @@ jobs:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
 
-      - run: python -m pip install --quiet pillow uiautomation
+      - run: python -m pip install --quiet pillow uiautomation websocket-client
 
       - name: Install and use it
         shell: pwsh

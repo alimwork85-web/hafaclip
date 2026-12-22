@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 import winreg
 import zipfile
 
@@ -367,6 +368,102 @@ time.sleep(1.5)
 after = open(pasted, encoding="utf-8").read().count(text)
 check("Win+V: Enter pastes into the program used before", after == before + 1, f"{before} -> {after}")
 notes.kill()
+
+# 8c. Export the history to a file, then import it back through Windows' own file window.
+os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9333"
+start_with({"winV": False, "language": "en"})
+del os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+
+
+def js(code):
+    import websocket
+    pages = json.load(urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10))
+    url = next(p["webSocketDebuggerUrl"] for p in pages if p["type"] == "page")
+    ws = websocket.create_connection(url, timeout=20, suppress_origin=True)
+    ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                        "params": {"expression": code, "awaitPromise": True, "returnByValue": True}}))
+    while True:
+        m = json.loads(ws.recv())
+        if m.get("id") == 1:
+            ws.close()
+            return m["result"]["result"].get("value")
+
+
+def press_button(label):
+    done = js("(()=>{const b=[...document.querySelectorAll('.settings .keys button')]"
+              f".find(b=>b.textContent==={json.dumps(label)});if(!b||b.disabled)return false;"
+              "b.scrollIntoView({block:'center'});b.click();return true})()")
+    time.sleep(1)
+    return done
+
+
+def backup_note():
+    return js("[...document.querySelectorAll('.settings .settings-note')].map(n=>n.textContent).join(' | ')")
+
+
+def windows_of(parent=None):
+    out = []
+
+    @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    def cb(w, _):
+        pid = W.DWORD()
+        u.GetWindowThreadProcessId(w, ctypes.byref(pid))
+        buf = ctypes.create_unicode_buffer(64)
+        u.GetClassNameW(w, buf, 64)
+        if pid.value == app.pid and u.IsWindowVisible(w):
+            out.append((w, buf.value))
+        return True
+
+    u.EnumChildWindows(parent, cb, 0) if parent else u.EnumWindows(cb, 0)
+    return out
+
+
+def answer_file_window(path):
+    """Types a path into the open or save window and accepts it."""
+    end = time.time() + 20
+    box = None
+    while time.time() < end and not box:
+        time.sleep(0.3)
+        box = next((w for w, c in windows_of() if c == "#32770"), None)
+    if not box:
+        return False
+    time.sleep(2)
+    shot("10-file-window")
+    edits = [w for w, c in windows_of(box) if c == "Edit" and u.GetDlgCtrlID(w) in (1001, 1148)]
+    for w in edits:
+        u.SendMessageW(w, 0xC, 0, ctypes.c_wchar_p(path))
+    time.sleep(0.3)
+    u.PostMessageW(box, 0x111, 1, 0)
+    time.sleep(3)
+    return bool(edits)
+
+
+def history():
+    return open(items_file, encoding="utf-8").read()
+
+
+backup = os.path.abspath(os.path.join(OUT, "نسخة backup.zip"))
+hover_open()
+js("document.querySelector('.gear:not(.keep-open)').click()")
+time.sleep(1)
+count = len(json.loads(history()))
+check("backup: Export opens the save window", press_button("Export") and answer_file_window(backup))
+names = zipfile.ZipFile(backup).namelist() if os.path.exists(backup) else []
+check("backup: the file holds the history and settings", {"manifest.json", "settings.json", "items.json"} <= set(names), names)
+check("backup: it says it is saved", "Backup saved" in backup_note(), backup_note())
+shot("10-backup-saved")
+check("backup: Import opens the file", press_button("Import") and answer_file_window(backup) and f"has {count} item" in backup_note(), backup_note())
+check("backup: nothing new, so Merge is off", press_button("Merge") is False)
+press_button("Replace")
+check("backup: Replace asks first", "Click Replace again" in backup_note() and len(json.loads(history())) == count)
+shot("10-backup-replace")
+press_button("Replace")
+time.sleep(2)
+check("backup: replaced, with everything back", "Replaced" in backup_note() and len(json.loads(history())) == count and text in history(), backup_note())
+kept = glob.glob(os.path.join(roaming, "edge-clipboard", "backups", "before-import-*.zip"))
+check("backup: the previous history was kept", len(kept) == 1, kept)
+u.SetCursorPos(sw // 2, sh // 2)
+check("backup: the panel closes afterwards", wait_open(False, 10))
 
 # 9. Still running, nothing crashed.
 check("app still running", app.poll() is None, app.poll())
