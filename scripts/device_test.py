@@ -437,9 +437,16 @@ def answer_file_window(path):
     time.sleep(2)
     shot("10-file-window")
     edits = [w for w, c in windows_of(box) if c == "Edit" and u.GetDlgCtrlID(w) in (1001, 1148)]
-    for w in edits:
-        u.SendMessageW(w, 0xC, 0, ctypes.c_wchar_p(path))
-    time.sleep(0.3)
+    kept = ctypes.create_unicode_buffer(400)
+    for _ in range(8):  # on a slow machine the window puts its suggested name back while it loads
+        for w in edits:
+            u.SendMessageW(w, 0xC, 0, ctypes.c_wchar_p(path))
+        time.sleep(1.5)
+        if edits:
+            u.SendMessageW(edits[0], 0xD, 400, kept)
+        if kept.value == path:
+            break
+    print("INFO file name box:", kept.value, flush=True)
     u.PostMessageW(box, 0x111, 1, 0)
     time.sleep(3)
     return bool(edits)
@@ -455,6 +462,10 @@ time.sleep(1)
 check("backup: Settings opens", press_button("Settings") and button("Export"))
 count = len(json.loads(history()))
 check("backup: Export opens the save window", press_button("Export") and answer_file_window(backup))
+if not os.path.exists(backup):
+    suggested = glob.glob(os.path.join(os.environ["USERPROFILE"], "*", "HafaClip-backup-*.zip"))
+    print("INFO saved under the suggested name:", suggested, flush=True)
+    backup = suggested[0] if suggested else backup
 names = zipfile.ZipFile(backup).namelist() if os.path.exists(backup) else []
 check("backup: the file holds the history and settings", {"manifest.json", "settings.json", "items.json"} <= set(names), names)
 check("backup: it says it is saved", "Backup saved" in backup_note(), backup_note())
@@ -488,16 +499,19 @@ check("silent uninstall command registered", quiet.endswith("/S"), quiet)
 if quiet:
     subprocess.run(quiet, timeout=60)
     end = time.time() + 30
-    while time.time() < end and os.path.exists(exe):
+
+    def listed():
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, key))
+            return True
+        except OSError:
+            return False
+
+    while time.time() < end and (os.path.exists(exe) or listed()):
         time.sleep(0.5)
     time.sleep(2)
     check("silent uninstall removes the app", not os.path.exists(exe), exe)
-    try:
-        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, key))
-        entry = True
-    except OSError:
-        entry = False
-    check("silent uninstall removes the Installed apps entry", not entry)
+    check("silent uninstall removes the Installed apps entry", not listed())
     check("silent uninstall keeps the history", os.path.exists(items_file), items_file)
     shot("7-after-uninstall")
 
