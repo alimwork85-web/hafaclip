@@ -30,7 +30,7 @@ use windows::Win32::System::Threading::{
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-    VIRTUAL_KEY, VK_CONTROL, VK_F24, VK_MENU, VK_V,
+    VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_V,
 };
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
@@ -779,11 +779,13 @@ fn send_key(vk: VIRTUAL_KEY, up: bool) {
     }
 }
 
-/// Sends a synthetic `VK_F24` keystroke so Windows lets this process take focus without opening menus.
+/// Sends a synthetic keystroke so Windows lets this process take focus without opening menus.
 #[cfg(windows)]
 pub fn allow_focus() {
-    send_key(VK_F24, false);
-    send_key(VK_F24, true);
+    // A code no key has: a real one can mean something while Win is held (Win+F24 takes a screenshot).
+    const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+    send_key(NO_KEY, false);
+    send_key(NO_KEY, true);
 }
 
 #[cfg(not(windows))]
