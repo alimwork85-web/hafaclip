@@ -19,6 +19,8 @@
 
 **HafaClip** (حافة, Arabic for *edge*; previously named Edge Clipboard) is a free, open-source clipboard manager for Windows built with **Tauri 2 & Rust**. It hides as a thin line on the edge of your screen; move the mouse there (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) and your clipboard history slides out. Everything stays on your computer.
 
+**New in 4.5.** **Open with Win+V** instead of the Windows clipboard (optional, off by default: Settings → Also open with Win+V), a **portable version** that keeps its history in its own folder, and a fix for a crash while reading the text of some images.
+
 **New in 4.3.** Smoother everywhere: pinned cards glide into place, groups fold and unfold, search and filters slide, and tabs come in from their side. **3 new themes** (Rose, Iris, Ember) shown as lit previews, **one Font setting** (built-in fonts plus "Other…" for any installed font), and **rename or remove a tag** on every snippet at once. More solid too: no taskbar icon out of nowhere, no stray browser windows (print, find, reload), a panel that comes back by itself if its page stops, and `events.log` / `crash.log` that record why it ever closed. Every release is now installed and tested on a clean Windows machine before it is published.
 
 **New in 4.1.** Optional **Direct Auto-Paste** on click, **Quick Snippet Tags** (`#tag`) with instant filtering, **Smart Paste** transforms (clean tracking-free URLs, single-line cleanup, direct **OCR → Paste** from images), **Instant Offline QR Code** for sending text/links to your phone, **3 new themes** (OLED Black, Slate, Warm Paper), **Monospace** + custom Windows system font picker, **4 new handle colors** with a brighter copy glow, a cleaner **6-tab** bar with contextual file sub-filters, and a collapsible ignored-apps list.
@@ -229,6 +231,8 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 <h1 align="center">حافة · HafaClip <sub><sup>(Edge Clipboard)</sup></sub></h1>
 
 **حافة (HafaClip)**، واسمه السابق Edge Clipboard، مدير حافظة مجاني ومفتوح المصدر لنظام Windows مبني بـ **Tauri 2 وRust**. يختبئ كخط رفيع على حافة الشاشة؛ حرّك الفأرة إليه (أو اضغط <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) فينزلق لك سجل كل ما نسخته. كل شيء يبقى على جهازك.
+
+**جديد في 4.5.** **الفتح بـ Win+V** بدل حافظة Windows (اختياري ومطفأ أصلًا: الإعدادات ← الفتح بـ Win+V أيضًا)، و**نسخة محمولة** تحفظ سجلها في مجلدها، وإصلاح انهيار كان يقع عند قراءة نص بعض الصور.
 
 **جديد في 4.3.** أنعم في كل مكان: البطاقة المثبتة تنزلق إلى مكانها، والمجموعات تنطوي وتنفتح، والبحث والفلاتر تتحرك بسلاسة، والتبويب يدخل من جهته. و**3 سمات جديدة** (ورد، سوسن، جمر) تُعاين دوائر مضيئة، و**إعداد خط واحد** (الخطوط المدمجة و«خط آخر…» لأي خط مثبت)، و**إعادة تسمية الوسم أو حذفه** من كل المقتطفات دفعة واحدة. وأمتن أيضًا: لا أيقونة مفاجئة في شريط المهام، ولا نوافذ متصفح غريبة (طباعة، بحث، تحديث)، ولوحة تعود من تلقاء نفسها إن توقفت صفحتها، و`events.log` و`crash.log` يسجلان سبب أي إغلاق. وكل إصدار يُثبَّت ويُختبر الآن على جهاز Windows نظيف قبل نشره.
 

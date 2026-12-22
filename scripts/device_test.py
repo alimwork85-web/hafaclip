@@ -1,6 +1,6 @@
 """Installs a HafaClip installer on a clean Windows machine and uses it as a user would.
 
-Run by .github/workflows/device-test.yml: python scripts/device_test.py <setup.exe> <version>
+Run by .github/workflows/device-test.yml: python scripts/device_test.py <setup.exe> <version> [portable.zip]
 Writes device-test/results.json and screenshots; exits 1 when any check fails.
 """
 import ctypes
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import winreg
+import zipfile
 
 import uiautomation as auto
 from PIL import ImageGrab
@@ -336,6 +337,33 @@ press(0x11, 0x12, 0x45)
 check("hidden handle: the shortcut closes it", wait_open(False))
 time.sleep(1)
 tray_open_and_paste("handle hidden")
+
+# 8b. Win+V: off it is Windows' own; on it opens and closes the panel, and pasting still works.
+click_at(sw // 2, sh // 2)
+press(0x5B, 0x56)
+check("Win+V off: does not open the panel", not wait_open(True, 2))
+press(0x1B)
+start_with({"handleHidden": False, "winV": True})
+for n in range(1, 3):
+    click_at(sw // 2, sh // 2)
+    open(pasted, "w").close()
+    time.sleep(0.6)
+    before = open(pasted, encoding="utf-8").read().count(text)
+    press(0x5B, 0x56)
+    check(f"Win+V opens the panel (round {n})", wait_open(True))
+    time.sleep(0.8)
+    shot(f"8-win-v-{n}")
+    press(0x5B, 0x56)
+    check(f"Win+V closes it (round {n})", wait_open(False))
+    time.sleep(0.6)
+press(0x5B, 0x56)
+wait_open(True)
+time.sleep(0.8)
+press(0x28)
+press(0x0D)
+time.sleep(1.5)
+after = open(pasted, encoding="utf-8").read().count(text)
+check("Win+V: Enter pastes into the program used before", after == before + 1, f"{before} -> {after}")
 notes.kill()
 
 # 9. Still running, nothing crashed.
@@ -366,6 +394,50 @@ if quiet:
     check("silent uninstall removes the Installed apps entry", not entry)
     check("silent uninstall keeps the history", os.path.exists(items_file), items_file)
     shot("7-after-uninstall")
+
+# 11. The portable copy: everything beside it, nothing in the registry.
+if len(sys.argv) > 3:
+    app.kill()
+    root = os.path.abspath("portable نسخة")
+    with zipfile.ZipFile(sys.argv[3]) as z:
+        z.extractall(root)
+    home = os.path.join(root, "HafaClip")
+    before = os.path.getmtime(items_file)
+    app = subprocess.Popen([os.path.join(home, "HafaClip.exe")])
+    end = time.time() + 90
+    h = None
+    while time.time() < end and not (h and u.IsWindowVisible(h)):
+        time.sleep(0.25)
+        h = find_win()
+    time.sleep(3)
+    check("portable: starts", h)
+    check("portable: the edge opens the panel", hover_open())
+    move_away()
+    ptext = text + " portable"
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Value '{ptext}'"], timeout=60)
+    time.sleep(3)
+    pitems = os.path.join(home, "data", "items.json")
+    check("portable: history is saved beside it", os.path.exists(pitems) and ptext in open(pitems, encoding="utf-8").read())
+    check("portable: WebView2 files are beside it", os.path.isdir(os.path.join(home, "data", "webview")))
+    check("portable: the installed copy's history is untouched", os.path.getmtime(items_file) == before)
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+            run = winreg.QueryValueEx(k, "HafaClip")[0]
+    except OSError:
+        run = ""
+    check("portable: does not start with Windows", home.lower() not in run.lower(), run)
+    at = tray_icon()
+    if at:
+        u.SetCursorPos(int(at[0]), int(at[1]))
+        time.sleep(0.3)
+        u.mouse_event(8, 0, 0, 0, 0)
+        u.mouse_event(16, 0, 0, 0, 0)
+        time.sleep(1)
+    shot("9-portable-menu")
+    menu = [c.Name for w in auto.GetRootControl().GetChildren() if w.ClassName == "#32768" for c, _ in auto.WalkControl(w, maxDepth=3)]
+    check("portable: no 'Start with Windows' in its menu", any("Quit" in m for m in menu) and not any("Start with" in m for m in menu), menu)
+    press(0x1B)
+    check("portable: no crash.log", not os.path.exists(os.path.join(home, "data", "crash.log")))
 
 json.dump(results, open(os.path.join(OUT, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 failed = [r["check"] for r in results if not r["ok"]]

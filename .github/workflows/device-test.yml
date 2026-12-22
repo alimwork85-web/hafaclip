@@ -31,7 +31,8 @@ jobs:
         run: |
           $setup = (Get-ChildItem HafaClip.Setup.*.exe)[0].FullName
           $v = (Get-Content package.json | ConvertFrom-Json).version
-          python scripts/device_test.py $setup $v
+          $portable = (Get-ChildItem HafaClip.Portable.*.zip)[0].FullName
+          python scripts/device_test.py $setup $v $portable
 
       - if: always()
         uses: actions/upload-artifact@v4
