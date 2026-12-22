@@ -19,9 +19,16 @@
 
 **HafaClip** (حافة, Arabic for *edge*; previously named Edge Clipboard) is a free, open-source clipboard manager for Windows built with **Tauri 2 & Rust**. It hides as a thin line on the edge of your screen; move the mouse there (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) and your clipboard history slides out. Everything stays on your computer.
 
+**New in 4.3.** Smoother everywhere: pinned cards glide into place, groups fold and unfold, search and filters slide, and tabs come in from their side. **3 new themes** (Rose, Iris, Ember) shown as lit previews, **one Font setting** (built-in fonts plus "Other…" for any installed font), and **rename or remove a tag** on every snippet at once. More solid too: no taskbar icon out of nowhere, no stray browser windows (print, find, reload), a panel that comes back by itself if its page stops, and `events.log` / `crash.log` that record why it ever closed. Every release is now installed and tested on a clean Windows machine before it is published.
+
 **New in 4.1.** Optional **Direct Auto-Paste** on click, **Quick Snippet Tags** (`#tag`) with instant filtering, **Smart Paste** transforms (clean tracking-free URLs, single-line cleanup, direct **OCR → Paste** from images), **Instant Offline QR Code** for sending text/links to your phone, **3 new themes** (OLED Black, Slate, Warm Paper), **Monospace** + custom Windows system font picker, **4 new handle colors** with a brighter copy glow, a cleaner **6-tab** bar with contextual file sub-filters, and a collapsible ignored-apps list.
 
 **New in 4.0.** Rewritten from Electron to native **Rust + Tauri 2**: the Windows installer drops from ~100 MB to **~2 MB**, using native Win32 clipboard APIs, native Windows WinRT OCR, and pure-Rust PDF export while keeping full compatibility with your existing history and settings in `%APPDATA%\edge-clipboard`.
+
+<p align="center">
+  <a href="assets/hafaclip-tour.mp4"><img src="assets/hafaclip-tour.gif" alt="A 35-second tour of HafaClip: hover the edge to open it, everything you copy in one place, find screenshots by their words, paste clean, pin, group and tag, emoji, 11 themes and an Arabic interface" width="640"></a>
+  <br><sub><a href="assets/hafaclip-tour.mp4">▶ Watch the 35-second tour (MP4)</a></sub>
+</p>
 
 <p align="center">
   <img src="assets/demo.gif" alt="Hover the screen edge to open the panel, copy an item and switch tabs; the handle lights up on a new copy" width="320">
@@ -113,7 +120,7 @@ Follows Windows, or pick one, with right-to-left layout and Arabic-aware search 
 
 <img src="assets/features/customize-en.svg" alt="Make it yours" height="44">
 
-8 themes (Light, Dark, OLED Black, Slate, Warm Paper, Ocean, Forest and Sand), 4 built-in fonts plus any font installed on your Windows PC and Monospace for code/digits, text size, density, panel width, open delay, and the handle's length, thickness and 14 colours, with an optional second colour at its top and bottom.
+11 themes (Light, Dark, OLED Black, Slate, Warm Paper, Ocean, Forest, Sand, Rose, Iris and Ember), 4 built-in fonts plus any font installed on your Windows PC and Monospace for code/digits, text size, density, panel width, open delay, and the handle's length, thickness and 14 colours, with an optional second colour at its top and bottom.
 
 **New in 3.7.** A cleaner look (new icon, theme swatches, on/off switches, settings grouped in boxes, smoother motion) and an optional classic Naskh font for copied text (Settings → Copied text font).
 
@@ -221,9 +228,16 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 **حافة (HafaClip)**، واسمه السابق Edge Clipboard، مدير حافظة مجاني ومفتوح المصدر لنظام Windows مبني بـ **Tauri 2 وRust**. يختبئ كخط رفيع على حافة الشاشة؛ حرّك الفأرة إليه (أو اضغط <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) فينزلق لك سجل كل ما نسخته. كل شيء يبقى على جهازك.
 
+**جديد في 4.3.** أنعم في كل مكان: البطاقة المثبتة تنزلق إلى مكانها، والمجموعات تنطوي وتنفتح، والبحث والفلاتر تتحرك بسلاسة، والتبويب يدخل من جهته. و**3 سمات جديدة** (ورد، سوسن، جمر) تُعاين دوائر مضيئة، و**إعداد خط واحد** (الخطوط المدمجة و«خط آخر…» لأي خط مثبت)، و**إعادة تسمية الوسم أو حذفه** من كل المقتطفات دفعة واحدة. وأمتن أيضًا: لا أيقونة مفاجئة في شريط المهام، ولا نوافذ متصفح غريبة (طباعة، بحث، تحديث)، ولوحة تعود من تلقاء نفسها إن توقفت صفحتها، و`events.log` و`crash.log` يسجلان سبب أي إغلاق. وكل إصدار يُثبَّت ويُختبر الآن على جهاز Windows نظيف قبل نشره.
+
 **جديد في 4.1.** **لصق مباشر عند النقر** (اختياري)، و**وسوم المقتطفات السريعة** (`#tag`) مع شريط تصفية، و**تحويلات اللصق الذكي** (تنظيف الروابط من رموز التتبع، وتنظيف الأسطر، واستخراج ولصق النص من الصور مباشرةً عبر OCR)، و**بطاقة QR فورية بلا شبكة** لنقل النصوص والروابط للجوال، و**3 سمات جديدة** (أسود OLED، أردوازي، ورقي دافئ)، وخط **أحادي للكود** مع اختيار أي خط مثبّت على جهازك، و**4 ألوان جديدة للمقبض** مع إضاءة نسخ أوضح، وتبسيط الشريط إلى **6 تبويبات** بفلاتر فرعية ذكية داخل الملفات، وطي قائمة البرامج المستثناة.
 
 **جديد في 4.0.** إعادة بناء كاملة من Electron إلى **Rust + Tauri 2** الأصلي: انخفض حجم مثبّت Windows من ~100 ميجابايت إلى **~2 ميجابايت**، مع استدعاءات Win32 أصلية للحافظة، وقراءة نصوص الصور عبر WinRT OCR، وتصدير PDF بـ Rust الخالص، مع الحفاظ على التوافق التام مع سجلك وإعداداتك في `%APPDATA%\edge-clipboard`.
+
+<p align="center">
+  <a href="assets/hafaclip-tour.mp4"><img src="assets/hafaclip-tour.gif" alt="جولة في حافة مدتها 35 ثانية: مرّر على الحافة فتفتح، وكل ما تنسخه في مكان واحد، وابحث في الصور بكلماتها، والصق نظيفًا، وثبّت وجمّع ووسّم، والإيموجي، و11 سمة وواجهة عربية" width="640"></a>
+  <br><sub><a href="assets/hafaclip-tour.mp4">▶ شاهد الجولة في 35 ثانية (MP4)</a></sub>
+</p>
 
 ### المزايا
 
@@ -311,7 +325,7 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 <img src="assets/features/customize-ar.svg" alt="اجعله على ذوقك" height="44">
 
-8 سمات (فاتح، داكن، أسود OLED، أردوازي، ورقي دافئ، محيط، غابة، رملي)، و4 خطوط مدمجة مع خط أحادي للكود وإمكانية اختيار أي خط مثبّت على جهازك، وحجم النص، والكثافة، وعرض اللوحة، ومهلة الفتح، وطول المقبض وسماكته و14 لونًا، مع لون ثانٍ اختياري لأعلاه وأسفله.
+11 سمة (فاتح، داكن، أسود OLED، أردوازي، ورقي دافئ، محيط، غابة، رملي، ورد، سوسن، جمر)، و4 خطوط مدمجة مع خط أحادي للكود وإمكانية اختيار أي خط مثبّت على جهازك، وحجم النص، والكثافة، وعرض اللوحة، ومهلة الفتح، وطول المقبض وسماكته و14 لونًا، مع لون ثانٍ اختياري لأعلاه وأسفله.
 
 **جديد في 3.7.** مظهر أنظف (أيقونة جديدة، ودوائر لاختيار السمة، ومفاتيح تشغيل وإيقاف، وإعدادات مجمّعة في صناديق، وحركة أنعم)، وخط نسخ كلاسيكي اختياري للنص المنسوخ (الإعدادات ← خط النص المنسوخ).
 
