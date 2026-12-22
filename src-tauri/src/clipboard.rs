@@ -756,6 +756,7 @@ fn is_tray_window_class(class: &str) -> bool {
             | "Shell_SecondaryTrayWnd"
             | "NotifyIconOverflowWindow"
             | "TopLevelWindowForXamlIslands"
+            | "TopLevelWindowForOverflowXamlIsland"
     )
 }
 
@@ -904,6 +905,16 @@ impl ClipboardWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tray_is_never_a_paste_target() {
+        // The last one is Windows 11's hidden-icons flyout, seen in front on a clean machine.
+        for class in ["Shell_TrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"] {
+            assert!(is_tray_window_class(class), "{class}");
+        }
+        assert!(!is_tray_window_class("Notepad"));
+        assert!(!is_tray_window_class("CabinetWClass"));
+    }
 
     #[test]
     fn dib_to_png_handles_32bit_bottom_up_and_24bit_stride() {
