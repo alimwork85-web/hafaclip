@@ -985,7 +985,8 @@ fn install_crash_log(log: PathBuf) {
             thread.name().unwrap_or("unnamed")
         );
         append_capped(&log, &line);
-        log_event("closed by a panic: see crash.log");
+        // Beside crash.log, not data_dir(): a test's hook must not write into the real data folder.
+        append_capped(&log.with_file_name("events.log"), &event_line("closed by a panic: see crash.log"));
     }));
 }
 
@@ -1016,8 +1017,11 @@ fn local_time() -> String {
 /// One line in events.log for every start and every way the app ends, so an exit nobody chose
 /// (no line for it) can be told from a chosen one.
 pub(crate) fn log_event(what: &str) {
-    let line = format!("[{}] v{} pid {}: {what}", local_time(), env!("CARGO_PKG_VERSION"), std::process::id());
-    append_capped(&data_dir().join("events.log"), &line);
+    append_capped(&data_dir().join("events.log"), &event_line(what));
+}
+
+fn event_line(what: &str) -> String {
+    format!("[{}] v{} pid {}: {what}", local_time(), env!("CARGO_PKG_VERSION"), std::process::id())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1235,8 +1239,10 @@ pub fn run() {
 mod tests {
     #[test]
     fn crash_log_records_the_panic_and_where() {
-        let log = std::env::temp_dir().join(format!("hafaclip-crash-{}.log", std::process::id()));
-        let _ = std::fs::remove_file(&log);
+        let dir = std::env::temp_dir().join(format!("hafaclip-crash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("crash.log");
         super::install_crash_log(log.clone());
         let joined = std::thread::Builder::new()
             .name("crash-test".into())
@@ -1246,8 +1252,10 @@ mod tests {
         let _ = std::panic::take_hook();
         assert!(joined.is_err());
         let text = std::fs::read_to_string(&log).unwrap();
-        let _ = std::fs::remove_file(&log);
+        let events = std::fs::read_to_string(dir.join("events.log")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(text.contains("boom 42") && text.contains("lib.rs") && text.contains("'crash-test'"), "{text}");
+        assert!(events.contains("closed by a panic"), "{events}");
     }
 
     #[test]
