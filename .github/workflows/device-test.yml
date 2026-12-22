@@ -1,0 +1,40 @@
+# Tests a built installer on a clean Windows machine, as another user, before it is released.
+name: Device test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run of the Release workflow whose installer to test
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: hafaclip-installer
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - run: python -m pip install --quiet pillow
+
+      - name: Install and use it
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem HafaClip.Setup.*.exe)[0].FullName
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          python scripts/device_test.py $setup $v
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-test
+          path: device-test

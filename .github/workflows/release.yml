@@ -15,7 +15,25 @@ permissions:
   contents: write
 
 jobs:
+  # Publishing a release whose installer is already attached (built and tested by a manual run)
+  # must not build it again: what was tested is what ships.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      attached: ${{ steps.assets.outputs.attached }}
+    steps:
+      - id: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$TAG" ] && gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -q '^HafaClip\.Setup\..*\.exe$'; then
+            echo "attached=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: ${{ needs.check.outputs.attached != 'true' }}
     runs-on: windows-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
