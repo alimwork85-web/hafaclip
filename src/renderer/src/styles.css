@@ -193,6 +193,8 @@ header h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.2px; }
   border: none; background: transparent; color: var(--muted); font: inherit; font-size: 13px;
   padding: 4px 10px; border-radius: 6px; cursor: pointer; transition: background 150ms var(--ease), color 150ms var(--ease), scale 120ms var(--ease);
 }
+/* Five options (the font row) must still fit the narrowest panel. */
+.segmented:has(> button:nth-of-type(5)) button { padding-inline: 6px; }
 .segmented button:hover { color: var(--text); }
 .segmented button.active { background: var(--accent); color: var(--on-accent); }
 .segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

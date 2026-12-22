@@ -145,6 +145,12 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
     window.panel.ocrLanguages?.().then(setOcrLanguages)
     window.panel.systemFonts?.().then((list) => Array.isArray(list) && setSystemFonts(list))
   }, [])
+  // One font control: the presets, then "Other…", which opens the installed-font picker.
+  // A custom font replaces the preset, so picking a preset clears it.
+  const [otherFont, setOtherFont] = useState(false)
+  const fontValue = settings.customFont || otherFont ? 'other' : settings.font
+  const pickFont = (o) =>
+    o === 'other' ? setOtherFont(true) : (setOtherFont(false), setFontDraft(''), onChange({ font: o, customFont: '' }))
   const commitCustomFont = (value) => {
     const clean = value.trim()
     if (clean !== (settings.customFont ?? '')) onChange({ customFont: clean })
@@ -188,8 +194,16 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
             ))}
           </div>
         </div>
-        {choice('font', Object.keys(FONTS), { styleOf: (o) => ({ fontFamily: FONTS[o] }) })}
-        {choice('textFont', ['interface', 'naskh', 'mono'], { styleOf: (o) => (TEXT_FONTS[o] ? { fontFamily: TEXT_FONTS[o] } : undefined) })}
+        <Choice
+          lang={lang}
+          label={t(lang, 'font')}
+          value={fontValue}
+          options={[...Object.keys(FONTS), 'other']}
+          labelOf={(o) => t(lang, o === 'other' ? 'opt.otherFont' : `opt.${o}`)}
+          styleOf={(o) => ({ fontFamily: o === 'other' ? (settings.customFont ? `'${settings.customFont}'` : undefined) : FONTS[o] })}
+          onPick={pickFont}
+        />
+        {fontValue === 'other' && (
         <div className="setting">
           <span className="setting-label">{t(lang, 'customFont')}</span>
           <div className="custom-font-row">
@@ -201,6 +215,7 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
               value={fontDraft}
               placeholder={t(lang, 'customFontPlaceholder')}
               aria-label={t(lang, 'customFont')}
+              autoFocus={otherFont && !settings.customFont}
               onChange={(e) => {
                 const v = e.target.value
                 setFontDraft(v)
@@ -223,7 +238,7 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
                 className="custom-font-clear"
                 title={t(lang, 'clearCustomFont')}
                 aria-label={t(lang, 'clearCustomFont')}
-                onClick={() => (setFontDraft(''), onChange({ customFont: '' }))}
+                onClick={() => (setFontDraft(''), setOtherFont(false), onChange({ customFont: '' }))}
               >
                 ×
               </button>
@@ -235,6 +250,8 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
             </datalist>
           </div>
         </div>
+        )}
+        {choice('textFont', ['interface', 'naskh', 'mono'], { styleOf: (o) => (TEXT_FONTS[o] ? { fontFamily: TEXT_FONTS[o] } : undefined) })}
         {choice('textSize', ['small', 'medium', 'large'])}
         {choice('density', ['compact', 'comfortable'])}
         {choice('panelWidth', Object.keys(PANEL_WIDTHS))}
