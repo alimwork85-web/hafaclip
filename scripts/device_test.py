@@ -377,16 +377,28 @@ def page_controls():
     return [c for c, _ in auto.WalkControl(auto.ControlFromHandle(h), maxDepth=40)]
 
 
-def press_button(label):
+def button(label):
     for _ in range(10):  # the page builds its accessibility tree when first asked
         b = next((c for c in page_controls() if c.ControlTypeName == "ButtonControl" and c.Name == label), None)
         if b:
-            break
+            return b
         time.sleep(0.5)
+    print("INFO no button", label, "among", [c.Name for c in page_controls() if c.Name][:60], flush=True)
+    return None
+
+
+def press_button(label):
+    """Scrolls to a button and clicks it with the mouse; False when it is missing or off."""
+    b = button(label)
     if not b or not b.IsEnabled:
         return False
-    invoke = b.GetInvokePattern()
-    invoke.Invoke() if invoke else b.GetTogglePattern().Toggle()  # a button with a pressed state toggles
+    scroll = b.GetPattern(auto.PatternId.ScrollItemPattern)
+    if scroll:
+        scroll.ScrollIntoView()
+        time.sleep(0.8)
+    box = b.BoundingRectangle
+    print("INFO click", label, box, flush=True)
+    click_at(box.xcenter(), box.ycenter())
     time.sleep(1)
     return True
 
@@ -439,7 +451,8 @@ def history():
 
 backup = os.path.abspath(os.path.join(OUT, "نسخة backup.zip"))
 hover_open()
-check("backup: Settings opens", press_button("Settings"))
+time.sleep(1)
+check("backup: Settings opens", press_button("Settings") and button("Export"))
 count = len(json.loads(history()))
 check("backup: Export opens the save window", press_button("Export") and answer_file_window(backup))
 names = zipfile.ZipFile(backup).namelist() if os.path.exists(backup) else []
@@ -447,7 +460,7 @@ check("backup: the file holds the history and settings", {"manifest.json", "sett
 check("backup: it says it is saved", "Backup saved" in backup_note(), backup_note())
 shot("10-backup-saved")
 check("backup: Import opens the file", press_button("Import") and answer_file_window(backup) and f"has {count} item" in backup_note(), backup_note())
-check("backup: nothing new, so Merge is off", press_button("Merge") is False)
+check("backup: nothing new, so Merge is off", button("Merge") and press_button("Merge") is False)
 press_button("Replace")
 check("backup: Replace asks first", "Click Replace again" in backup_note() and len(json.loads(history())) == count)
 shot("10-backup-replace")
