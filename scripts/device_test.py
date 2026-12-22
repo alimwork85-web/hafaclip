@@ -16,6 +16,7 @@ import winreg
 import uiautomation as auto
 from PIL import ImageGrab
 
+sys.stdout.reconfigure(encoding="utf-8")
 OUT = "device-test"
 os.makedirs(OUT, exist_ok=True)
 results = []
