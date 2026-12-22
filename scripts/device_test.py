@@ -343,6 +343,30 @@ check("app still running", app.poll() is None, app.poll())
 check("no crash.log", not os.path.exists(os.path.join(roaming, "edge-clipboard", "crash.log")))
 shot("4-desktop-end")
 
+# 10. Uninstall the way winget does, with the app still running: no window to answer, and the history stays.
+key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HafaClip"
+try:
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+        quiet = winreg.QueryValueEx(k, "QuietUninstallString")[0]
+except OSError:
+    quiet = ""
+check("silent uninstall command registered", quiet.endswith("/S"), quiet)
+if quiet:
+    subprocess.run(quiet, timeout=60)
+    end = time.time() + 30
+    while time.time() < end and os.path.exists(exe):
+        time.sleep(0.5)
+    time.sleep(2)
+    check("silent uninstall removes the app", not os.path.exists(exe), exe)
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, key))
+        entry = True
+    except OSError:
+        entry = False
+    check("silent uninstall removes the Installed apps entry", not entry)
+    check("silent uninstall keeps the history", os.path.exists(items_file), items_file)
+    shot("7-after-uninstall")
+
 json.dump(results, open(os.path.join(OUT, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 failed = [r["check"] for r in results if not r["ok"]]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed", flush=True)
