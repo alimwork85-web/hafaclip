@@ -173,11 +173,11 @@
 html, body { background: transparent; overflow: hidden; font-family: var(--font, 'Segoe UI Variable', 'Segoe UI', sans-serif); color: var(--text); user-select: none; }
 
 .handle {
-  position: fixed; left: 0; top: 50%; translate: 0 -50%;
+  position: fixed; left: 0; top: var(--handle-top, 30vh);
   width: var(--handle-w, 5px); height: var(--handle-h, 40vh); border-radius: 0 99px 99px 0;
   background: var(--handle-bg, linear-gradient(#7c8cff, #b07cff));
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15); /* keeps white/black handles visible on any wallpaper */
-  opacity: 0.75; transition: opacity 200ms var(--ease), width 200ms var(--ease), height 200ms var(--ease);
+  opacity: 0.75; transition: opacity 200ms var(--ease), width 200ms var(--ease), height 200ms var(--ease), top 200ms var(--ease);
 }
 .expanded .handle { opacity: 0; }
 /* Light on copy: a soft band runs once from the top of the handle to the bottom; the handle is fully opaque meanwhile. */
@@ -203,8 +203,8 @@ html, body { background: transparent; overflow: hidden; font-family: var(--font,
 
 .panel {
   /* zoom is the text-size setting; dividing keeps the panel at its chosen on-screen width. */
-  /* --panel-gap is the panel-height setting: the space left above and below the panel. */
-  position: fixed; left: 0; top: calc(var(--panel-gap, 12px) / var(--zoom, 1)); bottom: calc(var(--panel-gap, 12px) / var(--zoom, 1));
+  /* --panel-gap is the panel-height setting: the space left above and below the panel. --panel-shift moves it level with a top or bottom handle. */
+  position: fixed; left: 0; top: calc((var(--panel-gap, 12px) - var(--panel-shift, 0px)) / var(--zoom, 1)); bottom: calc((var(--panel-gap, 12px) + var(--panel-shift, 0px)) / var(--zoom, 1));
   width: calc(var(--panel-w, 360px) / var(--zoom, 1)); zoom: var(--zoom, 1);
   background: var(--bg); border: 1px solid var(--border); border-left: none;
   border-radius: 0 16px 16px 0; box-shadow: 8px 0 32px var(--shadow);
@@ -552,7 +552,7 @@ button { transition: scale 120ms var(--ease); }
 button:active, .card:active { scale: 0.97; }
 
 /* Image preview beside the panel, on the side away from the screen edge; the window widens to hold it. */
-.preview { position: fixed; top: var(--panel-gap, 12px); bottom: var(--panel-gap, 12px); left: var(--panel-w, 360px); right: 0; padding: 0 12px; display: grid; align-content: center; }
+.preview { position: fixed; top: calc(var(--panel-gap, 12px) - var(--panel-shift, 0px)); bottom: calc(var(--panel-gap, 12px) + var(--panel-shift, 0px)); left: var(--panel-w, 360px); right: 0; padding: 0 12px; display: grid; align-content: center; }
 .edge-right .preview { left: 0; right: var(--panel-w, 360px); }
 .preview-card {
   margin: 0; display: grid; gap: 10px; padding: 12px; box-sizing: border-box; max-height: 100%;

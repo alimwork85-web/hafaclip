@@ -51,6 +51,8 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub handle_length: String,
     pub handle_thickness: String,
+    pub handle_position: String,
+    pub handle_hidden: bool,
     pub handle_color: String,
     pub handle_ends_color: String,
     pub handle_sweep: bool,
@@ -84,6 +86,8 @@ impl Default for Settings {
             launch_at_login: true,
             handle_length: "medium".into(),
             handle_thickness: "medium".into(),
+            handle_position: "middle".into(),
+            handle_hidden: false,
             handle_color: "theme".into(),
             handle_ends_color: "same".into(),
             handle_sweep: true,
@@ -189,6 +193,8 @@ pub fn apply_settings_patch(settings: &mut Settings, patch: &serde_json::Map<Str
 
     str_opt!("handleLength", handle_length, &["short", "medium", "long"]);
     str_opt!("handleThickness", handle_thickness, &["thin", "medium", "thick"]);
+    str_opt!("handlePosition", handle_position, &["top", "middle", "bottom"]);
+    bool_opt!("handleHidden", handle_hidden);
     str_opt!("handleColor", handle_color, VALID_COLORS);
     if let Some(val) = patch.get("handleEndsColor").and_then(|v| v.as_str()) {
         if val == "same" || VALID_COLORS.contains(&val) {
@@ -343,6 +349,21 @@ mod tests {
             serde_json::from_str(r#"{"ignoredApps": ["C:\\bad.exe"]}"#).unwrap();
         apply_settings_patch(&mut s, &bad);
         assert_eq!(s.ignored_apps, vec!["chrome.exe", "notepad.exe"]);
+    }
+
+    #[test]
+    fn handle_position_and_hiding_default_off_and_patch() {
+        // Settings saved by an older version have neither key.
+        let mut s: Settings = serde_json::from_str(r#"{"edge": "right"}"#).unwrap();
+        assert_eq!((s.handle_position.as_str(), s.handle_hidden), ("middle", false));
+        let patch: serde_json::Map<String, Value> =
+            serde_json::from_str(r#"{"handlePosition": "top", "handleHidden": true}"#).unwrap();
+        assert!(apply_settings_patch(&mut s, &patch).changed);
+        assert_eq!((s.handle_position.as_str(), s.handle_hidden), ("top", true));
+        let bad: serde_json::Map<String, Value> =
+            serde_json::from_str(r#"{"handlePosition": "corner"}"#).unwrap();
+        apply_settings_patch(&mut s, &bad);
+        assert_eq!(s.handle_position, "top");
     }
 
     #[test]

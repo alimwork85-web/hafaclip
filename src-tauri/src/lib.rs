@@ -17,7 +17,7 @@ mod win_utils;
 
 use accent::{current_windows_accent, AccentShades};
 use clipboard::{
-    allow_focus, foreground_window, paste_into, write_item, write_text, CapturePolicy,
+    allow_focus, foreground_paste_target, paste_into, write_item, write_text, CapturePolicy,
     ClipboardWatcher,
 };
 use drag::{
@@ -64,6 +64,8 @@ struct WindowBehavior {
     // When the panel was asked to open and the page has not answered yet (see the cursor loop).
     open_asked_at: Option<Instant>,
     last_reload: Option<Instant>,
+    closed_at: Option<Instant>,
+    tray_click_at: Option<Instant>,
 }
 
 pub struct AppState {
@@ -167,10 +169,9 @@ fn trigger_shortcut_toggle(app: &AppHandle) {
         let _ = app.emit("cursor:away", ());
         return;
     }
-    let fg = foreground_window();
     {
         let mut ws = state.window_state.lock().unwrap();
-        if fg != 0 && fg != ws.own_hwnd {
+        if let Some(fg) = foreground_paste_target() {
             ws.previous_window = fg;
         }
         ws.opened_by_key = true;
@@ -181,6 +182,23 @@ fn trigger_shortcut_toggle(app: &AppHandle) {
     allow_focus();
     let _ = win.set_focus();
     let _ = win.set_skip_taskbar(true);
+}
+
+/// A left click on the tray icon opens the panel, or closes it when it is open.
+pub fn tray_clicked(app: &AppHandle) {
+    let now = Instant::now();
+    let recent = |t: Option<Instant>| t.is_some_and(|t| now - t < Duration::from_millis(500));
+    {
+        let state = app.state::<AppState>();
+        let mut ws = state.window_state.lock().unwrap();
+        // Pressing the icon takes the focus, which has just closed an open panel; and a double click
+        // is two clicks. Neither may open or close it again.
+        if recent(ws.closed_at) || recent(ws.tray_click_at) {
+            return;
+        }
+        ws.tray_click_at = Some(now);
+    }
+    trigger_shortcut_toggle(app);
 }
 
 fn register_main_shortcut(app: &AppHandle, accel: &str) -> bool {
@@ -301,12 +319,10 @@ async fn panel_set_interactive(app: AppHandle, win: WebviewWindow, on: bool) {
             ws.opened_by_key = false;
             if was_interactive {
                 ws.hold_closed = true;
+                ws.closed_at = Some(Instant::now());
             }
-        } else {
-            let fg = foreground_window();
-            if fg != 0 && fg != ws.own_hwnd {
-                ws.previous_window = fg;
-            }
+        } else if let Some(fg) = foreground_paste_target() {
+            ws.previous_window = fg;
         }
     }
     set_window_focusable(&win, on);
@@ -870,7 +886,14 @@ fn spawn_background_loops(app: AppHandle) {
                     }
                 }
                 let s = state.settings.lock().unwrap().clone();
-                let own_hwnd = state.window_state.lock().unwrap().own_hwnd;
+                let own_hwnd = {
+                    let mut ws = state.window_state.lock().unwrap();
+                    // Remembered all the time: by the time the tray icon is clicked, the taskbar is in front.
+                    if let Some(fg) = foreground_paste_target() {
+                        ws.previous_window = fg;
+                    }
+                    ws.own_hwnd
+                };
                 let Some((rx, ry, rw, rh)) = cursor_and_logical_bounds(own_hwnd) else {
                     continue;
                 };
@@ -879,7 +902,7 @@ fn spawn_background_loops(app: AppHandle) {
                     state.window_state.lock().unwrap().opened_by_key = false;
                 }
 
-                let in_zone = is_in_hot_zone(
+                let in_zone = !s.handle_hidden && is_in_hot_zone(
                     rx,
                     ry,
                     rw,
@@ -887,9 +910,11 @@ fn spawn_background_loops(app: AppHandle) {
                     &s.edge,
                     &s.handle_length,
                     &s.handle_thickness,
+                    &s.handle_position,
                 );
                 let near_now = !in_zone
-                    && is_near_hot_zone(rx, ry, rw, rh, &s.edge, &s.handle_length);
+                    && !s.handle_hidden
+                    && is_near_hot_zone(rx, ry, rw, rh, &s.edge, &s.handle_length, &s.handle_position);
                 if near_now != last_near {
                     last_near = near_now;
                     let _ = cursor_app.emit("cursor:near", near_now);
@@ -917,12 +942,6 @@ fn spawn_background_loops(app: AppHandle) {
                     (ws.interactive, ws.opened_by_key, ws.stay_open)
                 };
 
-                if interactive && stay_open {
-                    let fg = foreground_window();
-                    if fg != 0 && fg != own_hwnd {
-                        state.window_state.lock().unwrap().previous_window = fg;
-                    }
-                }
                 if interactive && !inside && !opened_by_key && !stay_open {
                     let _ = cursor_app.emit("cursor:away", ());
                 }

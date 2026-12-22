@@ -266,6 +266,9 @@ export default function SettingsPanel({ lang, settings, items, onChange }) {
 
       <div className="group">{t(lang, 'edgeHandle')}</div>
       <section className="settings-box">
+        <Toggle label={t(lang, 'handleHidden')} on={!!settings.handleHidden} onFlip={(v) => onChange({ handleHidden: v })} />
+        {settings.handleHidden && <p className="settings-note info">{t(lang, 'handleHiddenHint')}</p>}
+        <Choice lang={lang} label={t(lang, 'position')} value={settings.handlePosition ?? 'middle'} options={['top', 'middle', 'bottom']} onPick={(handlePosition) => onChange({ handlePosition })} />
         <Choice lang={lang} label={t(lang, 'length')} value={settings.handleLength} options={['short', 'medium', 'long']} onPick={(handleLength) => onChange({ handleLength })} />
         <Choice lang={lang} label={t(lang, 'thickness')} value={settings.handleThickness} options={['thin', 'medium', 'thick']} onPick={(handleThickness) => onChange({ handleThickness })} />
         <Toggle label={t(lang, 'handleSweep')} on={settings.handleSweep !== false} onFlip={(v) => onChange({ handleSweep: v })} />

@@ -13,6 +13,7 @@ import sys
 import time
 import winreg
 
+import uiautomation as auto
 from PIL import ImageGrab
 
 OUT = "device-test"
@@ -100,8 +101,8 @@ check("no taskbar button at start (tool window, no APPWINDOW)", s["tool"] and no
 sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
 
 
-def hover_open():
-    u.SetCursorPos(0, sh // 2)
+def hover_open(at=0.5):
+    u.SetCursorPos(0, int(sh * at))
     for _ in range(40):
         time.sleep(0.1)
         if not style()["clickthrough"]:
@@ -168,7 +169,142 @@ time.sleep(0.6)
 shot("3-after-recovery")
 move_away()
 
-# 6. Still running, nothing crashed.
+
+
+# 6. A left click on the tray icon opens the panel, and pasting goes to the program used before the click.
+def wait_open(want, seconds=4):
+    end = time.time() + seconds
+    while time.time() < end:
+        if style()["clickthrough"] != want:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def press(*vks):
+    for vk in vks:
+        u.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.03)
+    for vk in reversed(vks):
+        u.keybd_event(vk, 0, 2, 0)
+    time.sleep(0.3)
+
+
+def click_at(x, y):
+    u.SetCursorPos(int(x), int(y))
+    time.sleep(0.3)
+    u.mouse_event(2, 0, 0, 0, 0)
+    time.sleep(0.05)
+    u.mouse_event(4, 0, 0, 0, 0)
+
+
+def tray_icon():
+    """The icon's centre, opening the hidden-icons flyout when it is there."""
+    def find(root, prefixes):
+        for c, _ in auto.WalkControl(root, maxDepth=12):
+            if c.ControlTypeName == "ButtonControl" and (c.Name or "").startswith(prefixes):
+                b = c.BoundingRectangle
+                if b.width() > 0:
+                    return b.xcenter(), b.ycenter()
+        return None
+
+    def shell_roots():
+        return [w for w in auto.GetRootControl().GetChildren() if w.ClassName in
+                ("Shell_TrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForXamlIslands")]
+
+    for attempt in range(2):
+        for w in shell_roots():
+            at = find(w, ("HafaClip", "حافة"))
+            if at:
+                return at
+        if attempt == 0:
+            for w in shell_roots():
+                at = find(w, ("Show Hidden", "Notification Chevron"))
+                if at:
+                    click_at(*at)
+                    time.sleep(1.5)
+                    break
+    return None
+
+
+def start_with(patch):
+    """Starts the app again with some settings changed."""
+    global app, h
+    app.kill()
+    app.wait()
+    time.sleep(1)
+    file = os.path.join(roaming, "edge-clipboard", "settings.json")
+    saved = json.load(open(file, encoding="utf-8")) if os.path.exists(file) else {}
+    json.dump({**saved, **patch}, open(file, "w", encoding="utf-8"))
+    u.SetCursorPos(sw // 2, sh // 2)
+    app = subprocess.Popen([exe])
+    end = time.time() + 60
+    h = None
+    while time.time() < end and not (h and u.IsWindowVisible(h)):
+        time.sleep(0.25)
+        h = find_win()
+    time.sleep(3)
+
+
+pasted = os.path.abspath(os.path.join(OUT, "pasted.txt"))
+notes = subprocess.Popen([sys.executable, "-c", f"""
+import tkinter as tk
+r = tk.Tk(); r.title('Notes'); r.geometry('500x200+{sw // 2 - 250}+{sh // 2 - 100}')
+t = tk.Text(r); t.pack()
+def save():
+    open({pasted!r}, 'w', encoding='utf-8').write(t.get('1.0', 'end')); r.after(200, save)
+save(); r.mainloop()"""])
+
+
+def tray_open_and_paste(label):
+    open(pasted, "w").close()
+    click_at(sw // 2, sh // 2)
+    time.sleep(0.5)
+    at = tray_icon()
+    check(f"tray icon found ({label})", at, at)
+    if not at:
+        return shot("tray-not-found")
+    click_at(*at)
+    opened = wait_open(True)
+    time.sleep(0.8)
+    shot(f"tray-{label}")
+    check(f"left click on the tray icon opens the panel ({label})", opened, style())
+    before = open(pasted, encoding="utf-8").read().count(text)
+    press(0x28)  # down to the first card
+    press(0x0D)  # Enter pastes it
+    time.sleep(1.5)
+    after = open(pasted, encoding="utf-8").read().count(text)
+    check(f"it pastes into the program used before ({label})", after == before + 1, f"{before} -> {after}")
+    u.SetCursorPos(sw // 2, sh // 2)
+    wait_open(False)
+
+
+time.sleep(2)
+tray_open_and_paste("handle shown")
+
+# 7. The handle at the top of the edge.
+start_with({"handlePosition": "top", "handleLength": "short"})
+check("handle at the top: opens there", hover_open(0.15))
+time.sleep(0.6)
+shot("5-handle-top")
+move_away()
+check("handle at the top: the middle of the edge does nothing", not hover_open(0.5))
+move_away()
+
+# 8. The handle hidden: the edge does nothing, the shortcut and the tray icon still open the panel.
+start_with({"handleHidden": True, "handlePosition": "middle"})
+shot("6-handle-hidden")
+check("hidden handle: the edge does nothing", not hover_open())
+u.SetCursorPos(sw // 2, sh // 2)
+press(0x11, 0x12, 0x45)  # Ctrl+Alt+E
+check("hidden handle: the shortcut opens the panel", wait_open(True))
+press(0x11, 0x12, 0x45)
+check("hidden handle: the shortcut closes it", wait_open(False))
+time.sleep(1)
+tray_open_and_paste("handle hidden")
+notes.kill()
+
+# 9. Still running, nothing crashed.
 check("app still running", app.poll() is None, app.poll())
 check("no crash.log", not os.path.exists(os.path.join(roaming, "edge-clipboard", "crash.log")))
 shot("4-desktop-end")

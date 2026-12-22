@@ -19,6 +19,7 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         match key {
             "appName" => "حافة",
             "paused" => "متوقف مؤقتًا",
+            "openPanel" => "فتح حافة",
             "pauseCapturing" => "إيقاف الالتقاط مؤقتًا",
             "screenEdge" => "حافة الشاشة",
             "opt.left" => "اليسار",
@@ -31,6 +32,7 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         match key {
             "appName" => "HafaClip",
             "paused" => "paused",
+            "openPanel" => "Open HafaClip",
             "pauseCapturing" => "Pause capturing",
             "screenEdge" => "Screen edge",
             "opt.left" => "Left",

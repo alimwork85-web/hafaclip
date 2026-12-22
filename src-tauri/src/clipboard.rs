@@ -36,7 +36,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+    GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
 };
 #[cfg(windows)]
 use windows::core::HSTRING;
@@ -727,14 +727,36 @@ pub fn write_item(item: &HistoryItem, images_dir: &Path) -> Result<(), String> {
     }
 }
 
+/// The window in front, when it is one to paste into. The taskbar, the hidden-icons flyout and our own
+/// windows take the front when the tray icon is clicked, and must not replace the user's program.
 #[cfg(windows)]
-pub fn foreground_window() -> isize {
-    unsafe { GetForegroundWindow().0 as isize }
+pub fn foreground_paste_target() -> Option<isize> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if hwnd.0.is_null() || pid == std::process::id() {
+            return None;
+        }
+        let mut buf = [0u16; 64];
+        let len = GetClassNameW(hwnd, &mut buf).max(0) as usize;
+        (!is_tray_window_class(&String::from_utf16_lossy(&buf[..len]))).then_some(hwnd.0 as isize)
+    }
 }
 
 #[cfg(not(windows))]
-pub fn foreground_window() -> isize {
-    0
+pub fn foreground_paste_target() -> Option<isize> {
+    None
+}
+
+fn is_tray_window_class(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForXamlIslands"
+    )
 }
 
 #[cfg(windows)]

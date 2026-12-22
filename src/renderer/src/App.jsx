@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { handleBackground, HANDLE_LENGTHS, HANDLE_THICKNESS, isInHotZone, panelGap, PANEL_WIDTHS } from './hotZone'
+import { handleBackground, HANDLE_LENGTHS, HANDLE_THICKNESS, handleTop, isInHotZone, panelGap, panelShift, PANEL_WIDTHS } from './hotZone'
 import ItemCard from './ItemCard'
 import EmojiPanel from './EmojiPanel'
 import SettingsPanel, { FONTS, TEXT_FONTS } from './SettingsPanel'
@@ -307,8 +307,10 @@ export default function App() {
     root.style.setProperty('--text-font', TEXT_FONTS[settings.textFont] ?? 'inherit')
     root.style.setProperty('--zoom', { small: 0.9, large: 1.12 }[settings.textSize] ?? 1)
     root.style.setProperty('--panel-w', `${PANEL_WIDTHS[settings.panelWidth] ?? PANEL_WIDTHS.medium}px`)
-    root.style.setProperty('--panel-gap', panelGap(settings.panelHeight, settings.handleLength))
-  }, [settings.density, settings.font, settings.customFont, settings.textFont, settings.textSize, settings.panelWidth, settings.panelHeight, settings.handleLength])
+    const gap = panelGap(settings.panelHeight, settings.handleLength)
+    root.style.setProperty('--panel-gap', gap)
+    root.style.setProperty('--panel-shift', settings.handleHidden ? '0px' : panelShift(gap, settings.handlePosition))
+  }, [settings.density, settings.font, settings.customFont, settings.textFont, settings.textSize, settings.panelWidth, settings.panelHeight, settings.handleLength, settings.handlePosition, settings.handleHidden])
 
   // Keyboard: Esc closes, Alt+1…9 pastes the card given that number (in any tab, search or not), and typing anywhere in a list goes to the search box.
   const searchRef = useRef(null)
@@ -374,9 +376,10 @@ export default function App() {
     const offNear = window.panel.onNear?.(setNear)
     const onMove = (e) => {
       const s = settingsRef.current
+      if (s.handleHidden) return setNear(false)
       const fromEdge = s.edge === 'right' ? window.innerWidth - 1 - e.clientX : e.clientX
-      setNear(fromEdge <= 40 && isInHotZone(s.edge === 'right' ? window.innerWidth - 1 : 0, e.clientY, window.innerWidth, window.innerHeight, s.edge, s.handleLength, s.handleThickness))
-      if (!isInHotZone(e.clientX, e.clientY, window.innerWidth, window.innerHeight, s.edge, s.handleLength, s.handleThickness)) return (hoverSince.current = null)
+      setNear(fromEdge <= 40 && isInHotZone(s.edge === 'right' ? window.innerWidth - 1 : 0, e.clientY, window.innerWidth, window.innerHeight, s.edge, s.handleLength, s.handleThickness, s.handlePosition))
+      if (!isInHotZone(e.clientX, e.clientY, window.innerWidth, window.innerHeight, s.edge, s.handleLength, s.handleThickness, s.handlePosition)) return (hoverSince.current = null)
       hoverSince.current ??= Date.now()
       if (Date.now() - hoverSince.current >= (s.openDelay ?? 0)) setExpanded(true)
     }
@@ -595,16 +598,17 @@ export default function App() {
 
   return (
     <div className={`app edge-${edge}${expanded ? ' expanded' : near ? ' near' : ''}`}>
-      <div
+      {!settings.handleHidden && <div
         className="handle"
         style={{
+          '--handle-top': `${handleTop(settings.handleLength, settings.handlePosition) * 100}vh`,
           '--handle-bg': handleBackground(settings.handleColor, settings.handleEndsColor),
           '--handle-h': `${(HANDLE_LENGTHS[settings.handleLength] ?? 0.4) * 100}vh`,
           '--handle-w': `${HANDLE_THICKNESS[settings.handleThickness] ?? 5}px`
         }}
       >
         {sweep > 0 && !expanded && <span key={sweep} className="handle-sweep" onAnimationEnd={() => setSweep(0)} />}
-      </div>
+      </div>}
       <aside
         className={`panel${dropping ? ' dropping' : ''}`}
         data-drop={tr('dropToAdd')}

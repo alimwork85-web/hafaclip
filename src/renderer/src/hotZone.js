@@ -4,6 +4,8 @@
 export const HANDLE_LENGTHS = { short: 0.2, medium: 0.4, long: 0.7 }
 /** Handle thickness in px. */
 export const HANDLE_THICKNESS = { thin: 3, medium: 5, thick: 9 }
+/** Space kept between a top or bottom handle and the corner, in % of the screen height. */
+const HANDLE_MARGIN = 5
 /** Handle gradients, top to bottom. */
 /** Panel widths in CSS px; the window is 20px wider to leave room for the shadow. */
 export const PANEL_WIDTHS = { narrow: 320, medium: 360, wide: 420 }
@@ -17,6 +19,21 @@ export function panelGap(height, handleLength) {
   if (height !== 'match') return PANEL_GAPS[height] ?? PANEL_GAPS.large
   const share = Math.max(0.5, HANDLE_LENGTHS[handleLength] ?? HANDLE_LENGTHS.medium)
   return `${Math.round(((1 - share) / 2) * 1000) / 10}vh`
+}
+
+/** How far the panel moves up (positive) or down to sit level with a top or bottom handle. */
+export function panelShift(gap, position) {
+  if (!gap.endsWith('vh') || (position !== 'top' && position !== 'bottom')) return '0px'
+  const by = Math.round((parseFloat(gap) - HANDLE_MARGIN) * 10) / 10
+  return `${position === 'top' ? by : -by}vh`
+}
+
+/** The handle's top, as a fraction of the screen height. */
+export function handleTop(length, position) {
+  const len = HANDLE_LENGTHS[length] ?? HANDLE_LENGTHS.medium
+  if (position === 'top') return HANDLE_MARGIN / 100
+  if (position === 'bottom') return 1 - HANDLE_MARGIN / 100 - len
+  return (1 - len) / 2
 }
 
 export const HANDLE_COLORS = {
@@ -47,8 +64,9 @@ export function handleBackground(color, ends) {
 }
 
 /** The hot zone matches the handle: its length, and at least 4px wide so a thin handle is still easy to hit. */
-export function isInHotZone(x, y, width, height, edge = 'left', length = 'medium', thickness = 'medium') {
+export function isInHotZone(x, y, width, height, edge = 'left', length = 'medium', thickness = 'medium', position = 'middle') {
   const fromEdge = edge === 'right' ? width - 1 - x : x
-  const top = (height * (1 - (HANDLE_LENGTHS[length] ?? HANDLE_LENGTHS.medium))) / 2
-  return fromEdge <= Math.max(4, HANDLE_THICKNESS[thickness] ?? 0) && y >= top && y <= height - top
+  const top = handleTop(length, position)
+  const bottom = top + (HANDLE_LENGTHS[length] ?? HANDLE_LENGTHS.medium)
+  return fromEdge <= Math.max(4, HANDLE_THICKNESS[thickness] ?? 0) && y >= height * top && y <= height * bottom
 }

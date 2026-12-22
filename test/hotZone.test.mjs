@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert'
-import { handleBackground, isInHotZone, panelGap } from '../src/renderer/src/hotZone.js'
+import { handleBackground, isInHotZone, panelGap, panelShift } from '../src/renderer/src/hotZone.js'
 
 test('left hot zone covers the middle of the left edge only', () => {
   assert.ok(isInHotZone(0, 500, 380, 1000))
@@ -35,4 +35,14 @@ test('"match" panel height follows the handle, never below half the screen', () 
   assert.equal(panelGap('match', 'short'), '25vh')
   assert.equal(panelGap('small', 'long'), '25vh')
   assert.equal(panelGap(undefined), '12px')
+})
+
+test('a top or bottom handle moves the hot zone and the panel, and leaves the corners free', () => {
+  const at = (y, position) => isInHotZone(0, y, 380, 1000, 'left', 'short', 'medium', position)
+  assert.ok(at(100, 'top') && !at(500, 'top') && !at(20, 'top'))
+  assert.ok(at(900, 'bottom') && !at(500, 'bottom') && !at(980, 'bottom'))
+  assert.equal(panelShift('25vh', 'top'), '20vh') // top gap 5vh, level with the handle
+  assert.equal(panelShift('25vh', 'bottom'), '-20vh')
+  assert.equal(panelShift('25vh', 'middle'), '0px')
+  assert.equal(panelShift('12px', 'top'), '0px') // the large panel already fills the height
 })

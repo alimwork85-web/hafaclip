@@ -2,7 +2,7 @@ use crate::i18n::tr;
 use crate::icon_art::draw_icon_rgba;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
 pub struct TrayState {
@@ -11,6 +11,7 @@ pub struct TrayState {
     icon_paused: Image<'static>,
 }
 
+pub const MENU_OPEN: &str = "tray_open";
 pub const MENU_PAUSE: &str = "tray_pause";
 pub const MENU_EDGE_LEFT: &str = "tray_edge_left";
 pub const MENU_EDGE_RIGHT: &str = "tray_edge_right";
@@ -38,7 +39,17 @@ impl TrayState {
             })
             .tooltip(tooltip)
             .menu(&menu)
-            .show_menu_on_left_click(true)
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    crate::tray_clicked(tray.app_handle());
+                }
+            })
             .build(app)?;
 
         Ok(Self {
@@ -83,7 +94,7 @@ fn build_menu(
     launch_at_login: bool,
     paused: bool,
 ) -> tauri::Result<Menu<tauri::Wry>> {
-    let title = MenuItem::with_id(app, "tray_title", tr(lang, "appName"), false, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, MENU_OPEN, tr(lang, "openPanel"), true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let pause_item = CheckMenuItem::with_id(
         app,
@@ -124,7 +135,7 @@ fn build_menu(
     Menu::with_items(
         app,
         &[
-            &title,
+            &open_item,
             &sep1,
             &pause_item,
             &edge_menu,
@@ -138,6 +149,7 @@ fn build_menu(
 pub fn handle_menu_event(app: &AppHandle, id: &str) {
     let state = app.state::<crate::AppState>();
     match id {
+        MENU_OPEN => crate::trigger_shortcut_toggle(app),
         MENU_PAUSE => {
             let next = state.toggle_paused();
             state.watcher.set_paused(next);
