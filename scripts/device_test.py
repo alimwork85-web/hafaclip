@@ -11,7 +11,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.request
 import winreg
 import zipfile
 
@@ -370,35 +369,31 @@ check("Win+V: Enter pastes into the program used before", after == before + 1, f
 notes.kill()
 
 # 8c. Export the history to a file, then import it back through Windows' own file window.
-os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9333"
 start_with({"winV": False, "language": "en"})
-del os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
 
 
-def js(code):
-    import websocket
-    pages = json.load(urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10))
-    url = next(p["webSocketDebuggerUrl"] for p in pages if p["type"] == "page")
-    ws = websocket.create_connection(url, timeout=20, suppress_origin=True)
-    ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
-                        "params": {"expression": code, "awaitPromise": True, "returnByValue": True}}))
-    while True:
-        m = json.loads(ws.recv())
-        if m.get("id") == 1:
-            ws.close()
-            return m["result"]["result"].get("value")
+def page_controls():
+    """What a screen reader finds in the panel."""
+    return [c for c, _ in auto.WalkControl(auto.ControlFromHandle(h), maxDepth=40)]
 
 
 def press_button(label):
-    done = js("(()=>{const b=[...document.querySelectorAll('.settings .keys button')]"
-              f".find(b=>b.textContent==={json.dumps(label)});if(!b||b.disabled)return false;"
-              "b.scrollIntoView({block:'center'});b.click();return true})()")
+    for _ in range(10):  # the page builds its accessibility tree when first asked
+        b = next((c for c in page_controls() if c.ControlTypeName == "ButtonControl" and c.Name == label), None)
+        if b:
+            break
+        time.sleep(0.5)
+    if not b or not b.IsEnabled:
+        return False
+    invoke = b.GetInvokePattern()
+    invoke.Invoke() if invoke else b.GetTogglePattern().Toggle()  # a button with a pressed state toggles
     time.sleep(1)
-    return done
+    return True
 
 
 def backup_note():
-    return js("[...document.querySelectorAll('.settings .settings-note')].map(n=>n.textContent).join(' | ')")
+    return " | ".join(c.Name for c in page_controls() if c.ControlTypeName == "TextControl"
+                      and any(x in c.Name.lower() for x in ("backup", "replac", "merg", "file has")))
 
 
 def windows_of(parent=None):
@@ -444,8 +439,7 @@ def history():
 
 backup = os.path.abspath(os.path.join(OUT, "نسخة backup.zip"))
 hover_open()
-js("document.querySelector('.gear:not(.keep-open)').click()")
-time.sleep(1)
+check("backup: Settings opens", press_button("Settings"))
 count = len(json.loads(history()))
 check("backup: Export opens the save window", press_button("Export") and answer_file_window(backup))
 names = zipfile.ZipFile(backup).namelist() if os.path.exists(backup) else []
