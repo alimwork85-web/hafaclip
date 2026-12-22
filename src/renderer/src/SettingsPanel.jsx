@@ -193,7 +193,8 @@ function BackupSetting({ lang, count, heldOpen, onHoldOpen }) {
       </div>
       {found ? (
         <div className="backup-choice" role="group" aria-label={t(lang, 'importBackup')} ref={choice}>
-          <p className="settings-note info">{t(lang, 'backupFound', found.total, found.added)}</p>
+          <p className="settings-note info">{t(lang, 'backupFound', found.total, found.added, found.leftOut)}</p>
+          {found.leftOut > 0 && <p className="settings-note">{t(lang, 'backupLeftOut', found.leftOut)}</p>}
           {found.dropped > 0 && <p className="settings-note">{t(lang, 'backupDrops', found.dropped)}</p>}
           {sure && <p className="settings-note" role="alert">{t(lang, 'backupReplaceWarn', count)}</p>}
           <div className="setting">

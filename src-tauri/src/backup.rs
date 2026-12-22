@@ -252,7 +252,7 @@ mod tests {
         let b = HistoryStore::open(d.0.join("other"));
         let staged = open(&file, &d.0, 100).unwrap();
         assert_eq!(staged.settings["shortcut"], "Control+Alt+E");
-        assert_eq!(b.preview_import(&staged.items), (4, 0));
+        assert_eq!(b.preview_import(&staged.items), (4, 0, 0));
         b.import(&staged, false).unwrap();
         assert_eq!(texts(&b.get_items()), texts(&a.get_items()));
         let hello = &b.get_items()[2];
@@ -276,7 +276,7 @@ mod tests {
         b.add(HistoryItem { pinned: true, slot: Some(2), ..text("mine", 50) });
         b.add(text("old", 60));
         let staged = open(&file, &d.0, 100).unwrap();
-        assert_eq!(b.preview_import(&staged.items), (3, 0));
+        assert_eq!(b.preview_import(&staged.items), (3, 0, 0));
         b.import(&staged, false).unwrap();
         assert_eq!(texts(&b.get_items())[..2], ["text:old", "text:mine"]);
         let slots: Vec<_> = b.get_items().iter().filter(|i| i.slot == Some(2)).map(crate::history::signature_of).collect();
@@ -292,7 +292,7 @@ mod tests {
         b.add(image(&b, "cc", 2));
         b.add(text("new", 50));
         let staged = open(&file, &d.0, 100).unwrap();
-        assert_eq!(b.preview_import(&staged.items), (2, 1)); // the pinned one and "aa"; "cc" goes
+        assert_eq!(b.preview_import(&staged.items), (2, 1, 2)); // the pinned one and "aa"; "cc" goes, two do not fit
         b.import(&staged, false).unwrap();
         assert_eq!(texts(&b.get_items()), ["text:new", "image:aa", "text:مرحبا"]);
         assert!(files_exist(&b) && image_files(&b) == 1);

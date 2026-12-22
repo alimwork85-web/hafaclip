@@ -363,16 +363,15 @@ impl HistoryStore {
         dropped
     }
 
-    /// What merging would do: how many items it adds, and how many of the present ones it drops.
-    pub fn preview_import(&self, incoming: &[HistoryItem]) -> (usize, usize) {
+    /// What merging would do: how many items it adds, how many of the present ones it drops,
+    /// and how many of the file's new ones the user's own limits keep out.
+    pub fn preview_import(&self, incoming: &[HistoryItem]) -> (usize, usize, usize) {
         let guard = self.inner.0.lock().unwrap();
         let here: HashSet<&str> = guard.items.iter().map(|i| i.id.as_str()).collect();
         let (limit, days) = (guard.rules.limit, guard.rules.max_age_days);
         let (kept, evicted) = import_items(guard.items.clone(), incoming.to_vec(), limit, days, now_ms());
-        (
-            kept.iter().filter(|i| !here.contains(i.id.as_str())).count(),
-            evicted.iter().filter(|i| here.contains(i.id.as_str())).count(),
-        )
+        let dropped = evicted.iter().filter(|i| here.contains(i.id.as_str())).count();
+        (kept.iter().filter(|i| !here.contains(i.id.as_str())).count(), dropped, evicted.len() - dropped)
     }
 
     /// Merges a checked backup into the history, or puts it in the history's place, and saves at once.

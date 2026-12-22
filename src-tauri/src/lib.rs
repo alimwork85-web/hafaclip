@@ -527,10 +527,10 @@ async fn backup_open(app: AppHandle) -> serde_json::Value {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         match backup::open(&file, &store.data_dir().join("temp"), now) {
             Ok(staged) => {
-                let (added, dropped) = store.preview_import(&staged.items);
+                let (added, dropped, left_out) = store.preview_import(&staged.items);
                 let total = staged.items.len();
                 *app.state::<PendingImport>().0.lock().unwrap() = Some(staged);
-                serde_json::json!({ "ok": true, "total": total, "added": added, "dropped": dropped })
+                serde_json::json!({ "ok": true, "total": total, "added": added, "dropped": dropped, "leftOut": left_out })
             }
             Err(error) => failed(error),
         }
