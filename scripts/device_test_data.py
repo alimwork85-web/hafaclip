@@ -181,7 +181,9 @@ def install(setup):
 
 
 def patch_settings(**patch):
-    json.dump({**json.load(open(path("settings.json"), encoding="utf-8")), **patch}, open(path("settings.json"), "w", encoding="utf-8"))
+    file = path("settings.json")  # there only once a setting was changed
+    saved = json.load(open(file, encoding="utf-8")) if os.path.exists(file) else {}
+    json.dump({**saved, **patch}, open(file, "w", encoding="utf-8"))
 
 
 def flood(label):
@@ -330,6 +332,8 @@ try:
             traceback.print_exc()
             shot(f"error-{part.__name__}")
             check(f"{part.__name__} ran to its end", False)
+            if part is upgrade:
+                raise SystemExit("the new version was not reached: nothing after this would test it")
     stop()
     kept, leaked = flood("new")
     check("no hidden copy gets into the history", not leaked, len(leaked))
@@ -338,7 +342,7 @@ try:
 finally:
     if app and app.poll() is None:
         app.kill()
-json.dump(results, open(os.path.join(OUT, "data-results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    json.dump(results, open(os.path.join(OUT, "data-results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 failed = [r["check"] for r in results if not r["ok"]]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed; failed: {failed}", flush=True)
 sys.exit(1 if failed else 0)
