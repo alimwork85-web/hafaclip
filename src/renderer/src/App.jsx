@@ -10,6 +10,9 @@ import { normalize } from './normalize'
 import { resolveLang, t } from './i18n'
 import { fixLayout } from './layout'
 
+// How long "Undo" stays after a deletion; the store waits a little longer (UNDO_FOR in store.rs).
+const UNDO_MS = 8000
+
 // `q` arrives already normalized.
 const matches = (item, q) => {
   if (item.tag && normalize(item.tag).includes(q)) return true
@@ -406,7 +409,7 @@ export default function App() {
       if (!el) return setToast(null)
       fade = el.animate([{ opacity: 0, translate: '-50% 8px' }], { duration: 150, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' })
       fade.finished.then(() => setToast(null), () => {})
-    }, 1600)
+    }, toast.undo ? UNDO_MS : 1600)
     return () => (clearTimeout(t), fade?.cancel())
   }, [toast])
 
@@ -493,7 +496,18 @@ export default function App() {
     if (!confirmClear) return setConfirmClear(true)
     setConfirmClear(false)
     window.panel.clearHistory()
-    setToast({ text: tr('cleared'), tone: 'ok' })
+    setToast({ text: tr('cleared'), tone: 'ok', undo: true })
+  }
+
+  const remove = (item) => {
+    window.panel.deleteItem(item.id)
+    setToast({ text: tr('deleted'), tone: 'ok', undo: true })
+  }
+
+  const undo = async () => {
+    moveList({ filter: true }) // what comes back fades in, and the others make room
+    const r = await window.panel.undoDelete()
+    setToast(r.ok ? { text: tr('undone'), tone: 'ok' } : { text: tr(r.error), tone: 'error' })
   }
 
   const q = normalize(query.trim())
@@ -594,7 +608,7 @@ export default function App() {
       onRename={(name) => window.panel.renameGroup(item.id, name)}
       onExtractPart={(partId) => window.panel.extractPart(item.id, partId)}
       onPin={() => (moveList({ pin: item.id, folded: !item.pinned && !pinnedOpen }), window.panel.pinItem(item.id, !item.pinned))}
-      onDelete={() => window.panel.deleteItem(item.id)}
+      onDelete={() => remove(item)}
       listMotion={listMotion}
       onDragOut={(asFile) => window.panel.startDrag(item.id, asFile)}
     />
@@ -858,6 +872,7 @@ export default function App() {
               </svg>
             )}
             {toast.text}
+            {toast.undo && <button onClick={undo}>{tr('undo')}</button>}
           </div>}
       </aside>
       {previewItem && (

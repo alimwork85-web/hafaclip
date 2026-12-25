@@ -1,8 +1,8 @@
 use crate::history::{
     add_item, assign_slot, clear_unpinned, extract_part, import_items, merge_items, pin_item, prune_items,
-    rename_tag, set_tag, split_item, HISTORY_LIMIT,
+    rename_tag, restore_items, set_tag, split_item, HISTORY_LIMIT,
 };
-use crate::backup::{adopt_images, image_names, Staged};
+use crate::backup::{adopt_images, image_names, is_plain_name, Staged};
 use crate::types::{HistoryItem, ItemData};
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,7 +11,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 #[derive(Clone, Copy)]
@@ -39,10 +39,18 @@ struct StoreInner {
     failing: bool,
     /// Image files no item uses any more. They go once the history without them is on the disk.
     doomed: Vec<String>,
+    undo: Option<Undo>,
     shutdown: bool,
     /// The history file is there but another program holds it: nothing may be written over it.
     unread: bool,
     notices: Vec<&'static str>,
+}
+
+/// The last deletion, while it can still be undone. Its images wait with it.
+struct Undo {
+    removed: Vec<HistoryItem>,
+    order: Vec<(String, i64)>,
+    until: Instant,
 }
 
 /// The state, the saver thread's wake-up, who to tell when saving changes something,
@@ -61,6 +69,8 @@ const HELD: &str = "Another program is holding the history file. Your items come
 const UNSAVED: &str = "The history could not be saved. HafaClip keeps trying; what you copy now is lost if it closes first";
 const RESTORED: &str = "The history file was damaged and has been restored from its backup. The damaged file is kept in the data folder";
 
+/// A little longer than the panel offers it (UNDO_MS in App.jsx).
+const UNDO_FOR: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(2);
 
 fn now_ms() -> i64 {
@@ -68,6 +78,13 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// Names of deleted images still on the disk; see `write_doomed`.
+const DOOMED_FILE: &str = "images-to-delete.json";
+
+fn order_of(items: &[HistoryItem]) -> Vec<(String, i64)> {
+    items.iter().map(|i| (i.id.clone(), i.created_at)).collect()
 }
 
 fn doom(item: &HistoryItem, doomed: &mut Vec<String>) {
@@ -152,11 +169,33 @@ fn load(data_dir: &Path, tries: u32) -> Option<Loaded> {
         fs::write(kept, serde_json::to_vec_pretty(&skipped).ok()?).ok()?;
         notices.push(SKIPPED);
     }
+    // Deleted images whose turn had not come when the app was ended.
+    let doomed_file = data_dir.join(DOOMED_FILE);
+    if let Ok(names) = fs::read(&doomed_file).map(|raw| serde_json::from_slice::<Vec<String>>(&raw).unwrap_or_default()) {
+        let mut used = Vec::new();
+        items.iter().for_each(|i| image_names(i, &mut used));
+        for name in names.iter().filter(|n| is_plain_name(n) && !used.contains(&n.as_str())) {
+            let _ = fs::remove_file(data_dir.join("images").join(name));
+        }
+        let _ = fs::remove_file(doomed_file);
+    }
     let save_now = !notices.is_empty() || !backup_file.exists();
     Some(Loaded { items, notices, save_now })
 }
 
 impl StoreInner {
+    fn change(&mut self) {
+        self.save_seq = self.save_seq.wrapping_add(1);
+    }
+
+    /// Makes the last deletion final.
+    fn end_undo(&mut self) {
+        if let Some(undo) = self.undo.take() {
+            undo.removed.iter().for_each(|i| doom(i, &mut self.doomed));
+            self.change();
+        }
+    }
+
     /// Puts the history that was read under what was copied while its file could not be.
     fn take_in(&mut self, loaded: Loaded) {
         self.unread = false;
@@ -173,7 +212,7 @@ impl StoreInner {
             self.items = kept;
         }
         if loaded.save_now || !session.is_empty() {
-            self.save_seq = self.save_seq.wrapping_add(1);
+            self.change();
         }
         self.notices.extend(loaded.notices);
     }
@@ -197,6 +236,14 @@ fn write_items(data_dir: &Path, items: &[HistoryItem]) -> io::Result<()> {
     write_whole(&data_dir.join("items.json.bak"), &json)
 }
 
+/// Lists the images about to go before the history lets go of them, so none is left behind if the app is ended.
+fn write_doomed(data_dir: &Path, doomed: &[String], undoable: &[String]) -> io::Result<()> {
+    if doomed.is_empty() && undoable.is_empty() {
+        return Ok(());
+    }
+    write_whole(&data_dir.join(DOOMED_FILE), &serde_json::to_vec(&[doomed, undoable].concat())?)
+}
+
 /// Saves what changed. False when it could not: the change stays waiting for the next try.
 fn save(shared: &Shared) -> bool {
     let _one_at_a_time = shared.3.lock().unwrap();
@@ -209,9 +256,13 @@ fn save(shared: &Shared) -> bool {
     }
     let (data_dir, items, seq) = (guard.data_dir.clone(), guard.items.clone(), guard.save_seq);
     let doomed = std::mem::take(&mut guard.doomed);
+    let mut undoable = Vec::new();
+    if let Some(undo) = &guard.undo {
+        undo.removed.iter().for_each(|i| doom(i, &mut undoable));
+    }
     drop(guard);
 
-    let result = write_items(&data_dir, &items);
+    let result = write_doomed(&data_dir, &doomed, &undoable).and_then(|_| write_items(&data_dir, &items));
     let ok = result.is_ok();
     let mut guard = shared.0.lock().unwrap();
     let changed = guard.failing == ok;
@@ -220,8 +271,11 @@ fn save(shared: &Shared) -> bool {
         Ok(()) => {
             guard.saved_seq = seq;
             guard.notices.retain(|n| *n != UNSAVED);
-            for name in doomed {
+            for name in &doomed {
                 let _ = fs::remove_file(data_dir.join("images").join(name));
+            }
+            if undoable.is_empty() && !doomed.iter().any(|n| data_dir.join("images").join(n).exists()) {
+                let _ = fs::remove_file(data_dir.join(DOOMED_FILE));
             }
         }
         Err(err) => {
@@ -275,6 +329,7 @@ impl HistoryStore {
             saved_seq: 0,
             failing: false,
             doomed: Vec::new(),
+            undo: None,
             shutdown: false,
             unread: true,
             notices: vec![HELD],
@@ -295,7 +350,15 @@ impl HistoryStore {
                         break;
                     }
                     if guard.saved_seq == guard.save_seq && !guard.unread {
-                        guard = cv.wait(guard).unwrap();
+                        let left = guard.undo.as_ref().map(|u| u.until.saturating_duration_since(Instant::now()));
+                        guard = match left {
+                            None => cv.wait(guard).unwrap(),
+                            Some(Duration::ZERO) => {
+                                guard.end_undo();
+                                guard
+                            }
+                            Some(left) => cv.wait_timeout(guard, left).unwrap().0,
+                        };
                         continue;
                     }
                     let seq = guard.save_seq;
@@ -360,7 +423,7 @@ impl HistoryStore {
             doom(item, &mut guard.doomed);
         }
         guard.items = next;
-        guard.save_seq = guard.save_seq.wrapping_add(1);
+        guard.change();
         self.inner.1.notify_one();
     }
 
@@ -369,6 +432,7 @@ impl HistoryStore {
     }
 
     pub fn shutdown(&self) {
+        self.inner.0.lock().unwrap().end_undo();
         // A file held for a moment must not cost the last change.
         for _ in 0..5 {
             if self.flush() {
@@ -442,9 +506,27 @@ impl HistoryStore {
     pub fn remove(&self, id: &str) -> Vec<HistoryItem> {
         let mut guard = self.inner.0.lock().unwrap();
         let old = std::mem::take(&mut guard.items);
-        let (evicted, next): (Vec<_>, Vec<_>) = old.into_iter().partition(|i| i.id == id);
-        self.commit(&mut guard, next, evicted);
+        let order = order_of(&old);
+        let (removed, next) = old.into_iter().partition(|i| i.id == id);
+        self.commit_undoable(&mut guard, next, removed, order);
         guard.items.clone()
+    }
+
+    fn commit_undoable(&self, guard: &mut StoreInner, next: Vec<HistoryItem>, removed: Vec<HistoryItem>, order: Vec<(String, i64)>) {
+        if !removed.is_empty() {
+            guard.end_undo();
+            guard.undo = Some(Undo { removed, order, until: Instant::now() + UNDO_FOR });
+        }
+        self.commit(guard, next, Vec::new());
+    }
+
+    /// Puts back what the last delete or "clear all" took. `None` when it is too late.
+    pub fn undo_delete(&self) -> Option<Vec<HistoryItem>> {
+        let mut guard = self.inner.0.lock().unwrap();
+        let undo = guard.undo.take()?;
+        let next = restore_items(std::mem::take(&mut guard.items), undo.removed, &undo.order);
+        self.commit(&mut guard, next, Vec::new());
+        Some(guard.items.clone())
     }
 
     pub fn set_image_text(&self, image: &str, text: &str) -> bool {
@@ -588,8 +670,9 @@ impl HistoryStore {
     pub fn clear_history(&self) -> Vec<HistoryItem> {
         let mut guard = self.inner.0.lock().unwrap();
         let old = std::mem::take(&mut guard.items);
-        let (kept, evicted) = clear_unpinned(old);
-        self.commit(&mut guard, kept, evicted);
+        let order = order_of(&old);
+        let (kept, removed) = clear_unpinned(old);
+        self.commit_undoable(&mut guard, kept, removed, order);
         guard.items.clone()
     }
 }
@@ -791,5 +874,89 @@ mod tests {
         store.shutdown();
         assert!(!d.0.join("save-errors.log").exists());
         assert_eq!(reopened(&d).len(), 80);
+    }
+
+    fn image(store: &HistoryStore, name: &str) -> (HistoryItem, PathBuf) {
+        let file = store.images_dir().join(name);
+        fs::write(&file, b"png").unwrap();
+        let data = ItemData::Image { image: name.into(), width: 1, height: 1, hash: name.into(), ocr_text: None };
+        (HistoryItem { data, ..text("") }, file)
+    }
+
+    #[test]
+    fn undo_puts_a_deleted_item_back_as_it_was() {
+        let d = dir();
+        let store = HistoryStore::open(d.0.clone());
+        let (img, file) = image(&store, "a.png");
+        store.add(text("below"));
+        store.add(HistoryItem { pinned: true, slot: Some(3), tag: Some("work".into()), ..img });
+        store.add(text("above"));
+        let before = store.get_items();
+        store.remove(&before[1].id);
+        store.add(text("new"));
+        store.flush();
+        assert!(file.exists());
+        let after = store.undo_delete().unwrap();
+        assert_eq!(after[1..], before[..]);
+        assert!(store.undo_delete().is_none());
+        store.shutdown();
+        assert_eq!(HistoryStore::open(d.0.clone()).get_items(), after);
+        assert!(file.exists() && !d.0.join(DOOMED_FILE).exists());
+    }
+
+    #[test]
+    fn undo_puts_a_cleared_history_back_in_its_order() {
+        let d = dir();
+        let store = HistoryStore::open(d.0.clone());
+        for n in 0..6 {
+            store.add(HistoryItem { pinned: n % 2 == 0, slot: (n == 2).then_some(1), created_at: n, ..text(&n.to_string()) });
+        }
+        let before = store.get_items();
+        assert_eq!(store.clear_history().len(), 3);
+        assert!(store.clear_history().len() == 3 && store.undo_delete().unwrap() == before); // clearing nothing keeps the undo
+        // Moved to the top and given a number since: neither pulls the others along, or loses the number.
+        store.remove(&before[3].id);
+        store.touch(&before[4].id);
+        store.set_slot(&before[1].id, Some(1));
+        let after = store.undo_delete().unwrap();
+        assert_eq!(texts(&after), ["1", "5", "4", "3", "2", "0"]);
+        assert_eq!(after.iter().filter(|i| i.slot == Some(1)).count(), 1);
+    }
+
+    #[test]
+    fn a_deletion_ends_when_its_time_is_up_or_the_app_closes() {
+        let d = dir();
+        let store = HistoryStore::open(d.0.clone());
+        let delete = |name: &str| {
+            let (img, file) = image(&store, name);
+            let id = img.id.clone();
+            store.add(img);
+            store.flush();
+            store.remove(&id);
+            store.flush();
+            assert!(file.exists());
+            file
+        };
+        let first = delete("a.png");
+        let second = delete("b.png"); // a new deletion ends the one before it
+        assert!(!first.exists());
+
+        store.inner.0.lock().unwrap().undo.as_mut().unwrap().until = Instant::now();
+        store.inner.1.notify_one();
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(!second.exists() && store.undo_delete().is_none());
+
+        // Ended by force: the next start finishes it, and only it.
+        let third = delete("c.png");
+        let (kept, kept_file) = image(&store, "d.png");
+        store.add(kept);
+        store.flush();
+        let next = HistoryStore::open(d.0.clone());
+        assert!(!third.exists() && kept_file.exists() && next.get_items().len() == 1);
+
+        // Closed normally: finished on the way out.
+        next.remove(&next.get_items()[0].id);
+        next.shutdown();
+        assert!(!kept_file.exists() && !d.0.join(DOOMED_FILE).exists() && reopened(&d).is_empty());
     }
 }

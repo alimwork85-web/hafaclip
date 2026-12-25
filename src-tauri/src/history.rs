@@ -1,5 +1,5 @@
 use crate::types::{HistoryItem, ItemData};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub const HISTORY_LIMIT: usize = 1000;
 
@@ -97,6 +97,24 @@ pub fn import_items(
 /// Drops all unpinned items and returns `(kept, evicted)`.
 pub fn clear_unpinned(items: Vec<HistoryItem>) -> (Vec<HistoryItem>, Vec<HistoryItem>) {
     items.into_iter().partition(|i| i.pinned)
+}
+
+/// Puts removed items back where they were: each before the item that followed it in `order` (the ids and
+/// times of the whole list then). An item that moved since is no guide. An Alt+N number given away stays given.
+pub fn restore_items(mut items: Vec<HistoryItem>, removed: Vec<HistoryItem>, order: &[(String, i64)]) -> Vec<HistoryItem> {
+    let mut removed: HashMap<String, HistoryItem> = removed.into_iter().map(|i| (i.id.clone(), i)).collect();
+    let mut follower: Option<&str> = None;
+    for (id, at) in order.iter().rev() {
+        if let Some(mut item) = removed.remove(id) {
+            item.slot = item.slot.filter(|_| !items.iter().any(|i| i.slot == item.slot));
+            let place = follower.and_then(|f| items.iter().position(|i| i.id == f)).unwrap_or(items.len());
+            items.insert(place, item);
+        } else if !items.iter().any(|i| i.id == *id && i.created_at == *at) {
+            continue;
+        }
+        follower = Some(id);
+    }
+    items
 }
 
 /// Merges selected items into one group (oldest first). Nested groups are flattened.

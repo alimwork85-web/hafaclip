@@ -782,6 +782,15 @@ fn items_delete(app: AppHandle, state: tauri::State<AppState>, id: String) {
 }
 
 #[tauri::command]
+fn items_undo(app: AppHandle, state: tauri::State<AppState>) -> ActionResult {
+    let Some(items) = state.store.undo_delete() else {
+        return ActionResult::err("Too late to undo");
+    };
+    push_items(&app, &items);
+    ActionResult::ok()
+}
+
+#[tauri::command]
 async fn emoji_paste(app: AppHandle, text: String) -> ActionResult {
     if text.is_empty() || text.encode_utf16().count() > 64 {
         return ActionResult::err("Invalid emoji");
@@ -1420,6 +1429,7 @@ pub fn run() {
             items_tag,
             items_rename_tag,
             items_delete,
+            items_undo,
             emoji_paste,
             text_paste,
             qr_svg,

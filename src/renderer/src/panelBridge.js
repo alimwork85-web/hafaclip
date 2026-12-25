@@ -70,6 +70,7 @@ if (!window.panel) {
     renameGroup: (id, name) => invoke('items_rename', { id, name }),
     extractPart: (id, partId) => invoke('items_extract', { id, partId }),
     deleteItem: (id) => invoke('items_delete', { id }),
+    undoDelete: () => invoke('items_undo'),
     clearHistory: () => invoke('items_clear'),
     mergeItems: (ids) => invoke('items_merge', { ids }),
     pasteEmoji: (text) => invoke('emoji_paste', { text }),

@@ -321,6 +321,12 @@ header h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.2px; }
 }
 .toast { display: flex; align-items: center; gap: 6px; }
 .toast.ok svg { flex: none; color: var(--ok); }
+.toast button {
+  font: inherit; font-weight: 600; padding: 3px 10px; margin-block: -3px; margin-inline: 4px -7px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--accent); white-space: nowrap;
+}
+.toast button:hover { background: var(--fill-hover); }
+.toast button:focus-visible { outline: 2px solid var(--accent); }
 .toast.error { color: var(--danger-text); }
 @keyframes toast-in { from { opacity: 0; translate: -50% 8px; } }
 

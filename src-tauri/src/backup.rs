@@ -52,7 +52,7 @@ pub fn image_names<'a>(item: &'a HistoryItem, out: &mut Vec<&'a str>) {
     }
 }
 
-fn is_plain_name(name: &str) -> bool {
+pub fn is_plain_name(name: &str) -> bool {
     name.len() <= 100
         && name.ends_with(".png")
         && !name.starts_with('.')
