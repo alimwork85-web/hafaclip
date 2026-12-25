@@ -502,6 +502,7 @@ kbd {
 .settings-note.info { color: var(--muted); }
 .backup-choice { display: flex; flex-direction: column; gap: 12px; }
 .update-bar span { color: var(--accent); font-weight: 600; }
+.notice-bar span { color: var(--danger-text); }
 .app-chips { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .app-chips button {
   font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer;

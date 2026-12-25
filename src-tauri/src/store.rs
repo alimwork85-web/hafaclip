@@ -4,11 +4,13 @@ use crate::history::{
 };
 use crate::backup::{adopt_images, Staged};
 use crate::types::{HistoryItem, ItemData};
+use serde::Deserialize;
+use serde_json::Value;
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -34,11 +36,25 @@ struct StoreInner {
     dirty: bool,
     save_seq: u64,
     shutdown: bool,
+    /// The history file is there but another program holds it: nothing may be written over it.
+    unread: bool,
+    notices: Vec<&'static str>,
 }
 
+/// The state, the saver thread's wake-up, and who to tell when that thread changes something.
+struct Shared(Mutex<StoreInner>, Condvar, OnceLock<Box<dyn Fn() + Send + Sync>>);
+
 pub struct HistoryStore {
-    inner: Arc<(Mutex<StoreInner>, Condvar)>,
+    inner: Arc<Shared>,
 }
+
+// What the panel shows until it is dismissed; the Arabic text is in i18n.js.
+const SALVAGED: &str = "The history file was damaged. Some text may be wrong; the damaged file is kept in the data folder";
+const LOST: &str = "The history file was damaged and could not be read. It is kept in the data folder, and a new history has started";
+const SKIPPED: &str = "Some items are of a kind this version does not know. They were left out, and are kept in the data folder";
+const HELD: &str = "Another program is holding the history file. Your items come back once it lets go; until then nothing is saved";
+
+const RETRY: Duration = Duration::from_secs(2);
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -58,6 +74,98 @@ fn remove_image_files(images_dir: &Path, item: &HistoryItem) {
             }
         }
         _ => {}
+    }
+}
+
+/// Reads a file, waiting up to `tries` times 100ms for a program that holds it (a virus scan, a backup).
+pub fn read_patiently(file: &Path, tries: u32) -> io::Result<Vec<u8>> {
+    let mut result = fs::read(file);
+    for _ in 1..tries {
+        if !matches!(&result, Err(err) if err.kind() != io::ErrorKind::NotFound) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        result = fs::read(file);
+    }
+    result
+}
+
+/// Keeps a damaged file under another name. Copied, so a crash before the next save changes nothing.
+pub fn set_aside(file: &Path) -> io::Result<()> {
+    let kept = PathBuf::from(format!("{}.corrupt-{}", file.display(), now_ms()));
+    fs::copy(file, &kept).map(|_| ()).or_else(|_| fs::rename(file, &kept))
+}
+
+/// The items of an index, and as they were those this version cannot read. `None` when it is not a list.
+fn parse_items(raw: &str) -> Option<(Vec<HistoryItem>, Vec<Value>)> {
+    if let Ok(items) = serde_json::from_str(raw) {
+        return Some((items, Vec::new()));
+    }
+    let (mut items, mut skipped) = (Vec::new(), Vec::new());
+    for value in serde_json::from_str::<Vec<Value>>(raw).ok()? {
+        match HistoryItem::deserialize(&value) {
+            Ok(item) => items.push(item),
+            Err(_) => skipped.push(value),
+        }
+    }
+    Some((items, skipped))
+}
+
+#[derive(Default)]
+struct Loaded {
+    items: Vec<HistoryItem>,
+    notices: Vec<&'static str>,
+}
+
+/// Reads the history. `None` when the file is there but could not be read, or what is wrong
+/// with it could not be kept: it must not be written over.
+fn load(data_dir: &Path, tries: u32) -> Option<Loaded> {
+    let index_file = data_dir.join("items.json");
+    let bytes = match read_patiently(&index_file, tries) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Some(Loaded::default()),
+        Err(_) => return None,
+    };
+    let mut notices = Vec::new();
+    let (items, skipped) = match std::str::from_utf8(&bytes).ok().and_then(parse_items) {
+        Some(parsed) => parsed,
+        None => {
+            set_aside(&index_file).ok()?;
+            let salvaged = parse_items(&String::from_utf8_lossy(&bytes));
+            notices.push(if salvaged.is_some() { SALVAGED } else { LOST });
+            salvaged.unwrap_or_default()
+        }
+    };
+    if !skipped.is_empty() {
+        let kept = data_dir.join(format!("items.json.skipped-{}", now_ms()));
+        fs::write(kept, serde_json::to_vec_pretty(&skipped).ok()?).ok()?;
+        notices.push(SKIPPED);
+    }
+    Some(Loaded { items, notices })
+}
+
+impl StoreInner {
+    /// Puts the history that was read under what was copied while its file could not be.
+    fn take_in(&mut self, loaded: Loaded) {
+        self.unread = false;
+        self.notices.retain(|n| *n != HELD);
+        let session = std::mem::replace(&mut self.items, loaded.items);
+        if !session.is_empty() {
+            let old = std::mem::take(&mut self.items);
+            let (limit, days) = (self.rules.limit, self.rules.max_age_days);
+            let (kept, evicted) = import_items(old, session.clone(), limit, days, now_ms());
+            let ids: HashSet<&str> = kept.iter().map(|i| i.id.as_str()).collect();
+            let images_dir = self.data_dir.join("images");
+            for item in session.iter().chain(&evicted).filter(|i| !ids.contains(i.id.as_str())) {
+                remove_image_files(&images_dir, item);
+            }
+            self.items = kept;
+        }
+        if !loaded.notices.is_empty() || !session.is_empty() {
+            self.dirty = true;
+            self.save_seq = self.save_seq.wrapping_add(1);
+        }
+        self.notices.extend(loaded.notices);
     }
 }
 
@@ -83,47 +191,63 @@ fn write_items_to_disk(data_dir: &Path, items: &[HistoryItem]) {
     }
 }
 
+/// Tries again to read a history that was held when the app started. False while it still is.
+fn read_late(shared: &Shared) -> bool {
+    let mut guard = shared.0.lock().unwrap();
+    if !guard.unread {
+        return true;
+    }
+    // Under the lock, so nothing is copied or deleted between the reading and the joining.
+    let Some(loaded) = load(&guard.data_dir, 1) else {
+        return false;
+    };
+    guard.take_in(loaded);
+    drop(guard);
+    if let Some(tell) = shared.2.get() {
+        tell();
+    }
+    true
+}
+
 impl HistoryStore {
     pub fn open(data_dir: PathBuf) -> Self {
         let images_dir = data_dir.join("images");
         let _ = fs::create_dir_all(&images_dir);
-        let index_file = data_dir.join("items.json");
-        let items = match fs::read_to_string(&index_file) {
-            Ok(raw) => match serde_json::from_str::<Vec<HistoryItem>>(&raw) {
-                Ok(parsed) => parsed,
-                Err(_) => {
-                    let backup = data_dir.join(format!("items.json.corrupt-{}", now_ms()));
-                    let _ = fs::rename(&index_file, backup);
-                    Vec::new()
-                }
-            },
-            Err(_) => Vec::new(),
+        let loaded = load(&data_dir, 20);
+        let mut state = StoreInner {
+            data_dir,
+            items: Vec::new(),
+            rules: PruneRules::default(),
+            dirty: false,
+            save_seq: 0,
+            shutdown: false,
+            unread: true,
+            notices: vec![HELD],
         };
-
-        let pair = Arc::new((
-            Mutex::new(StoreInner {
-                data_dir,
-                items,
-                rules: PruneRules::default(),
-                dirty: false,
-                save_seq: 0,
-                shutdown: false,
-            }),
-            Condvar::new(),
-        ));
+        if let Some(loaded) = loaded {
+            state.take_in(loaded);
+        }
+        let pair = Arc::new(Shared(Mutex::new(state), Condvar::new(), OnceLock::new()));
 
         let bg = Arc::clone(&pair);
         std::thread::Builder::new()
             .name("hafaclip-store-saver".into())
             .spawn(move || {
-                let (lock, cv) = &*bg;
+                let Shared(lock, cv, _) = &*bg;
                 let mut guard = lock.lock().unwrap();
                 loop {
-                    while !guard.dirty && !guard.shutdown {
+                    while !guard.dirty && !guard.unread && !guard.shutdown {
                         guard = cv.wait(guard).unwrap();
                     }
                     if guard.shutdown {
                         break;
+                    }
+                    if guard.unread {
+                        drop(guard);
+                        std::thread::sleep(RETRY);
+                        read_late(&bg);
+                        guard = lock.lock().unwrap();
+                        continue;
                     }
                     let seq = guard.save_seq;
                     drop(guard);
@@ -142,6 +266,19 @@ impl HistoryStore {
             .expect("failed to spawn store saver thread");
 
         Self { inner: pair }
+    }
+
+    /// `tell` runs when the saver thread changed the items or the notices.
+    pub fn on_change(&self, tell: impl Fn() + Send + Sync + 'static) {
+        let _ = self.inner.2.set(Box::new(tell));
+    }
+
+    pub fn notices(&self) -> Vec<&'static str> {
+        self.inner.0.lock().unwrap().notices.clone()
+    }
+
+    pub fn dismiss_notice(&self, notice: &str) {
+        self.inner.0.lock().unwrap().notices.retain(|n| *n != notice);
     }
 
     pub fn images_dir(&self) -> PathBuf {
@@ -179,8 +316,10 @@ impl HistoryStore {
     }
 
     pub fn flush(&self) {
-        let (lock, _) = &*self.inner;
-        let mut guard = lock.lock().unwrap();
+        if !read_late(&self.inner) {
+            return;
+        }
+        let mut guard = self.inner.0.lock().unwrap();
         if !guard.dirty {
             return;
         }
@@ -193,7 +332,7 @@ impl HistoryStore {
 
     pub fn shutdown(&self) {
         self.flush();
-        let (lock, cv) = &*self.inner;
+        let Shared(lock, cv, _) = &*self.inner;
         lock.lock().unwrap().shutdown = true;
         cv.notify_all();
     }
@@ -408,5 +547,117 @@ impl HistoryStore {
         let (kept, evicted) = clear_unpinned(old);
         self.commit(&mut guard, kept, evicted);
         guard.items.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn dir() -> Dir {
+        let d = std::env::temp_dir().join(format!("hafaclip-store-{}", Uuid::new_v4()));
+        fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+    fn text(t: &str) -> HistoryItem {
+        HistoryItem {
+            id: Uuid::new_v4().to_string(),
+            created_at: now_ms(),
+            pinned: false,
+            slot: None,
+            app: None,
+            tag: None,
+            data: ItemData::Text { text: t.into() },
+        }
+    }
+    fn texts(items: &[HistoryItem]) -> Vec<String> {
+        items.iter().map(|i| crate::history::signature_of(i).replacen("text:", "", 1)).collect()
+    }
+    /// A closed history of two items: "one" (pinned) under "two".
+    fn saved(d: &Dir) -> PathBuf {
+        let store = HistoryStore::open(d.0.clone());
+        store.add(HistoryItem { pinned: true, ..text("one") });
+        store.add(text("two"));
+        store.shutdown();
+        d.0.join("items.json")
+    }
+    fn beside(d: &Dir, start: &str) -> Vec<PathBuf> {
+        let files = fs::read_dir(&d.0).unwrap().map(|f| f.unwrap().path());
+        files.filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(start)).collect()
+    }
+    fn reopened(d: &Dir) -> Vec<String> {
+        texts(&HistoryStore::open(d.0.clone()).get_items())
+    }
+
+    #[test]
+    fn a_bad_byte_does_not_empty_the_history() {
+        let d = dir();
+        let file = saved(&d);
+        let mut bytes = fs::read(&file).unwrap();
+        let at = bytes.windows(3).position(|w| w == b"two").unwrap();
+        bytes[at] = 0xFF;
+        fs::write(&file, &bytes).unwrap();
+        let _ = fs::remove_file(d.0.join("items.json.bak"));
+
+        let store = HistoryStore::open(d.0.clone());
+        store.add(text("three"));
+        store.shutdown();
+        let now = reopened(&d);
+        assert_eq!((now.len(), now[0].as_str(), now[2].as_str()), (3, "three", "one"));
+        assert_eq!(fs::read(&beside(&d, "items.json.corrupt-")[0]).unwrap(), bytes);
+    }
+
+    #[test]
+    fn an_item_of_an_unknown_kind_is_left_out_alone_and_kept() {
+        let d = dir();
+        let file = saved(&d);
+        let raw = fs::read_to_string(&file).unwrap();
+        fs::write(&file, raw.replacen('[', r#"[{"id":"v","createdAt":9,"kind":"video","video":"clip"},"#, 1)).unwrap();
+        assert_eq!(reopened(&d), ["two", "one"]);
+        let kept = fs::read_to_string(&beside(&d, "items.json.skipped-")[0]).unwrap();
+        assert!(kept.contains("clip") && !kept.contains("one"), "{kept}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_by_another_program_is_waited_for_and_never_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir();
+        let file = saved(&d);
+        let before = fs::read(&file).unwrap();
+        let hold = || OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+
+        // Let go while the app starts.
+        let held = hold();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            drop(held);
+        });
+        assert_eq!(reopened(&d), ["two", "one"]);
+        release.join().unwrap();
+
+        // Held for longer than the start waits: the history joins what was copied meanwhile.
+        let held = hold();
+        let store = HistoryStore::open(d.0.clone());
+        store.add(text("three"));
+        store.flush();
+        drop(held);
+        assert_eq!(fs::read(&file).unwrap(), before);
+        store.shutdown();
+        assert_eq!(texts(&store.get_items()), ["three", "two", "one"]);
+        assert_eq!(reopened(&d), ["three", "two", "one"]);
+    }
+
+    #[test]
+    fn a_first_start_is_empty_and_quiet() {
+        let d = dir();
+        assert!(reopened(&d).is_empty());
+        assert!(beside(&d, "items.json").is_empty());
     }
 }

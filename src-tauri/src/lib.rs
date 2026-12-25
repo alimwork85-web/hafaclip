@@ -443,6 +443,16 @@ fn items_get(state: tauri::State<AppState>) -> Vec<HistoryItem> {
 }
 
 #[tauri::command]
+fn notices_get(state: tauri::State<AppState>) -> Vec<&'static str> {
+    state.store.notices()
+}
+
+#[tauri::command]
+fn notice_dismiss(state: tauri::State<AppState>, notice: String) {
+    state.store.dismiss_notice(&notice);
+}
+
+#[tauri::command]
 fn ocr_languages() -> Vec<String> {
     shared_ocr()
         .get_or_init(OcrWorker::start)
@@ -1211,6 +1221,12 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let store_for_watcher = Arc::clone(&store);
+            let store_for_notices = Arc::clone(&store);
+            let notices_handle = handle.clone();
+            store.on_change(move || {
+                push_items(&notices_handle, &store_for_notices.get_items());
+                let _ = notices_handle.emit("notices:changed", store_for_notices.notices());
+            });
             let watcher_handle = handle.clone();
             let watcher_handle2 = handle.clone();
 
@@ -1355,6 +1371,8 @@ pub fn run() {
             settings_set,
             shortcut_set,
             items_get,
+            notices_get,
+            notice_dismiss,
             ocr_languages,
             system_fonts,
             update_get,

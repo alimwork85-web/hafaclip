@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert'
+import { readFileSync } from 'node:fs'
 import { resolveLang, t } from '../src/renderer/src/i18n.js'
 
 test('system language picks Arabic only for Arabic locales', () => {
@@ -36,4 +37,11 @@ test('English counts use the singular for one', () => {
 test('Arabic time and digits labels', () => {
   assert.equal(t('ar', 'days', 3), '3 يوم')
   assert.equal(t('ar', 'pasteWesternDigits'), 'لصق بأرقام غربية (0-9)')
+})
+
+test('every notice the store can raise has its Arabic text', () => {
+  const store = readFileSync(new URL('../src-tauri/src/store.rs', import.meta.url), 'utf8')
+  const notices = [...store.matchAll(/^(?:pub )?const [A-Z_]+: &str =\s*"(.+)";/gm)].map((m) => m[1])
+  assert.ok(notices.length >= 4)
+  for (const n of notices) assert.notEqual(t('ar', n), n)
 })

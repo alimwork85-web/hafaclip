@@ -512,6 +512,14 @@ const STRINGS = {
     'Could not save the backup': 'تعذّر حفظ النسخة',
     'Could not import the backup; nothing was changed': 'تعذّر استيراد النسخة، ولم يتغير شيء عندك',
     'Something went wrong': 'حدث خطأ غير متوقع',
+    'The history file was damaged. Some text may be wrong; the damaged file is kept in the data folder':
+      'ملف السجل كان تالفًا، وقد يكون بعض نصوصه خاطئًا. الملف التالف محفوظ في مجلد البيانات',
+    'The history file was damaged and could not be read. It is kept in the data folder, and a new history has started':
+      'ملف السجل تالف وتعذّرت قراءته. هو محفوظ في مجلد البيانات، وبدأ سجل جديد',
+    'Some items are of a kind this version does not know. They were left out, and are kept in the data folder':
+      'في السجل عناصر من نوع لا يعرفه هذا الإصدار. تُركت وحدها، وهي محفوظة في مجلد البيانات',
+    'Another program is holding the history file. Your items come back once it lets go; until then nothing is saved':
+      'برنامج آخر يمسك ملف السجل. تعود عناصرك حين يتركه، ولا يُحفظ شيء قبل ذلك',
     pauseCapturing: 'إيقاف الالتقاط مؤقتًا',
     startWithWindows: 'التشغيل مع Windows',
     quit: 'إنهاء',

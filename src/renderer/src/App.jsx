@@ -42,6 +42,7 @@ export default function App() {
   const [toast, setToast] = useState(null)
   const toastRef = useRef(null)
   const [update, setUpdate] = useState(null) // newer release found on GitHub; null after "Later"
+  const [notices, setNotices] = useState([]) // trouble with the saved files; each stays until dismissed
   const [confirmClear, setConfirmClear] = useState(false)
   const [dropping, setDropping] = useState(false)
   const [selected, setSelected] = useState([])
@@ -241,11 +242,14 @@ export default function App() {
       }
       setItems(next)
     })
+    window.panel.getNotices().then(setNotices)
+    const offNotices = window.panel.onNotices(setNotices)
     window.panel.getUpdate().then(setUpdate)
     const offUpdate = window.panel.onUpdate(setUpdate)
     return () => {
       offSettings()
       offItems()
+      offNotices()
       offUpdate()
     }
   }, [])
@@ -663,6 +667,12 @@ export default function App() {
           </button>
         </header>
         <TabStrip lang={lang} tab={tab} onPick={setTab} counts={counts} />
+        {notices.map((n) => (
+          <div key={n} className="toolbar selection-bar update-bar notice-bar" role="alert">
+            <span>{tr(n)}</span>
+            <button onClick={() => (setNotices(notices.filter((x) => x !== n)), window.panel.dismissNotice(n))}>{tr('close')}</button>
+          </div>
+        ))}
         {update && settings.checkUpdates !== false && (
           <div className="toolbar selection-bar update-bar" role="status">
             <span>{tr('updateAvailable', update)}</span>
