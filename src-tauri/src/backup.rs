@@ -44,7 +44,7 @@ impl Drop for Staged {
 }
 
 /// Every image file name an item uses, its parts included.
-fn image_names<'a>(item: &'a HistoryItem, out: &mut Vec<&'a str>) {
+pub fn image_names<'a>(item: &'a HistoryItem, out: &mut Vec<&'a str>) {
     match &item.data {
         ItemData::Image { image, .. } => out.push(image),
         ItemData::Group { parts, .. } => parts.iter().for_each(|p| image_names(p, out)),

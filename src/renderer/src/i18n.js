@@ -518,6 +518,10 @@ const STRINGS = {
       'ملف السجل تالف وتعذّرت قراءته. هو محفوظ في مجلد البيانات، وبدأ سجل جديد',
     'Some items are of a kind this version does not know. They were left out, and are kept in the data folder':
       'في السجل عناصر من نوع لا يعرفه هذا الإصدار. تُركت وحدها، وهي محفوظة في مجلد البيانات',
+    'The history could not be saved. HafaClip keeps trying; what you copy now is lost if it closes first':
+      'تعذّر حفظ السجل، وحافة تعيد المحاولة. ما تنسخه الآن يضيع إن أُغلقت قبل نجاحها',
+    'The history file was damaged and has been restored from its backup. The damaged file is kept in the data folder':
+      'ملف السجل كان تالفًا، واستُرجع من نسخته الاحتياطية. الملف التالف محفوظ في مجلد البيانات',
     'Another program is holding the history file. Your items come back once it lets go; until then nothing is saved':
       'برنامج آخر يمسك ملف السجل. تعود عناصرك حين يتركه، ولا يُحفظ شيء قبل ذلك',
     pauseCapturing: 'إيقاف الالتقاط مؤقتًا',
