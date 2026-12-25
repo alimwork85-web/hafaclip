@@ -19,6 +19,8 @@
 
 **HafaClip** (حافة, Arabic for *edge*; previously named Edge Clipboard) is a free, open-source clipboard manager for Windows built with **Tauri 2 & Rust**. It hides as a thin line on the edge of your screen; move the mouse there (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) and your clipboard history slides out. Everything stays on your computer.
 
+**New in 4.7.** **Your history is safer.** Deleting something by mistake? **Undo** stays on screen for 8 seconds to bring it back. HafaClip keeps a backup copy of your history and falls back to it if the main file is damaged, tries again when a save fails, and tells you when something goes wrong. A long history is also much quicker to search.
+
 **New in 4.6.** **Export and import** your history, images and settings as one ZIP file (Settings → Backup). Importing can merge the file into your history or replace it, and it tells you what will change first.
 
 **New in 4.5.** **Open with Win+V** instead of the Windows clipboard (optional, off by default: Settings → Also open with Win+V), a **portable version** that keeps its history in its own folder, and a fix for a crash while reading the text of some images.
@@ -180,13 +182,13 @@ Like the installed version, it needs WebView2, which is part of Windows 11 and m
 
 ## Is it a virus?
 
-No, but a few antivirus engines do flag the installer, so here is the full result and not only the good half. These are the 4.6.0 files, scanned on VirusTotal on December 22, 2026.
+No, but a few antivirus engines do flag the installer, so here is the full result and not only the good half. These results are for the 4.6.0 files, scanned on VirusTotal on December 22, 2026. **We have not scanned the 4.7.0 files**, so their numbers may differ; you can scan them yourself (see below).
 
-**Installer: 3 of 68 engines flag it** (Arctic Wolf, SecureAge and Trapmine). Microsoft, Kaspersky and BitDefender do not. [See the live result](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
+**4.6.0 installer: 3 of 68 engines flag it** (Arctic Wolf, SecureAge and Trapmine). Microsoft, Kaspersky and BitDefender do not. [See the live result](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
 
 <img src="assets/screenshots/virustotal-setup.png" width="720" alt="VirusTotal result for HafaClip.Setup.4.6.0.exe: 3 of 68 engines flag it, Arctic Wolf, SecureAge and Trapmine">
 
-**Portable ZIP: 0 of 68.** Those three engines did not scan the ZIP at all, so this does not mean it is cleaner than the installer. [See the live result](https://www.virustotal.com/gui/file/5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83/detection)
+**4.6.0 portable ZIP: 0 of 68.** Those three engines did not scan the ZIP at all, so this does not mean it is cleaner than the installer. [See the live result](https://www.virustotal.com/gui/file/5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83/detection)
 
 <img src="assets/screenshots/virustotal-portable.png" width="720" alt="VirusTotal result for HafaClip.Portable.4.6.0.zip: no engine out of 68 flags it">
 
@@ -195,13 +197,13 @@ No, but a few antivirus engines do flag the installer, so here is the full resul
 **You do not have to take our word for it:**
 
 - **Read the code.** All of it is in this repository.
-- **See where the files come from.** GitHub builds them from this code, not our own PC: [the 4.6.0 build](https://github.com/alimwork85-web/hafaclip/actions/runs/51165295989).
-- **Check your download.** In PowerShell, run `Get-FileHash HafaClip.Setup.4.6.0.exe` and compare:
+- **See where the files come from.** GitHub builds them from this code, not our own PC: [the 4.7.0 build](https://github.com/alimwork85-web/hafaclip/actions/runs/51728282598).
+- **Check your download.** In PowerShell, run `Get-FileHash HafaClip.Setup.4.7.0.exe` and compare:
 
   | File | SHA-256 |
   |---|---|
-  | `HafaClip.Setup.4.6.0.exe` | `41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9` |
-  | `HafaClip.Portable.4.6.0.zip` | `5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83` |
+  | `HafaClip.Setup.4.7.0.exe` | `510502dcadeb895c4fea17df90c05e69ca6fb7a8dc49210f69f7441e950a24f4` |
+  | `HafaClip.Portable.4.7.0.zip` | `55b1de52f0532d9fe29078e40b6147693701c27e402b53953c37f79ea275cd36` |
 
 - **Scan it yourself** on [VirusTotal](https://www.virustotal.com). Numbers can change a little over time as engines update.
 
@@ -238,7 +240,7 @@ Version **4.0.0** moves from Electron to **Tauri 2 + Rust**, shrinking the Windo
 
 ## Privacy
 
-Your clipboard **never leaves your PC**. History is stored only in `%APPDATA%\edge-clipboard` (`items.json` plus an `images` folder), and the text in images is read locally by Windows. The only network request is a once-a-day check of the latest version number on GitHub, which sends nothing about you or your clipboard and can be turned off in Settings (**Tell me about new versions**). Uninstalling the app does not delete the data folder, so remove it yourself if you want the history gone.
+Your clipboard **never leaves your PC**. History is stored only in `%APPDATA%\edge-clipboard` (`items.json`, its backup copy `items.json.bak`, and an `images` folder), and the text in images is read locally by Windows. The only network request is a once-a-day check of the latest version number on GitHub, which sends nothing about you or your clipboard and can be turned off in Settings (**Tell me about new versions**). Uninstalling the app does not delete the data folder, so remove it yourself if you want the history gone.
 
 ## Feedback and contributing
 
@@ -276,6 +278,8 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 <h1 align="center">حافة · HafaClip <sub><sup>(Edge Clipboard)</sup></sub></h1>
 
 **حافة (HafaClip)**، واسمه السابق Edge Clipboard، مدير حافظة مجاني ومفتوح المصدر لنظام Windows مبني بـ **Tauri 2 وRust**. يختبئ كخط رفيع على حافة الشاشة؛ حرّك الفأرة إليه (أو اضغط <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) فينزلق لك سجل كل ما نسخته. كل شيء يبقى على جهازك.
+
+**جديد في 4.7.** **سجلك أكثر أمانًا.** حذفت شيئًا بالخطأ؟ زر **تراجع** يعيده، ويبقى ظاهرًا 8 ثوانٍ. وتحتفظ حافة بنسخة احتياطية من سجلك وترجع إليها إن تلف الملف الأصلي، وتعيد المحاولة إن تعذّر الحفظ، وتخبرك إن حدث خلل. والبحث في السجل الطويل أسرع بكثير.
 
 **جديد في 4.6.** **تصدير واستيراد** السجل والصور والإعدادات في ملف ZIP واحد (الإعدادات ← نسخة احتياطية). ولك عند الاستيراد أن تدمج الملف في سجلك أو تستبدله به، وتعرف ما سيتغير قبل أن يتغير.
 
@@ -424,13 +428,13 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 ### هل فيه فيروس؟
 
-لا، لكن قلة من برامج الحماية تعترض على المثبّت، فهذه النتيجة كاملة لا نصفها الحسن وحده. الملفان من الإصدار 4.6.0، وفُحصا في VirusTotal يوم 22 ديسمبر 2026.
+لا، لكن قلة من برامج الحماية تعترض على المثبّت، فهذه النتيجة كاملة لا نصفها الحسن وحده. النتيجة لملفي الإصدار 4.6.0، وفُحصا في VirusTotal يوم 22 ديسمبر 2026. **أما ملفا 4.7.0 فلم نفحصهما**، وقد تختلف أرقامهما، ولك أن تفحصهما بنفسك (انظر أدناه).
 
-**المثبّت: اعترض عليه 3 من 68** (Arctic Wolf وSecureAge وTrapmine). ولم يعترض Microsoft ولا Kaspersky ولا BitDefender. [افتح النتيجة في VirusTotal](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
+**مثبّت 4.6.0: اعترض عليه 3 من 68** (Arctic Wolf وSecureAge وTrapmine). ولم يعترض Microsoft ولا Kaspersky ولا BitDefender. [افتح النتيجة في VirusTotal](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
 
 <img src="assets/screenshots/virustotal-setup.png" width="720" alt="نتيجة VirusTotal للمثبّت 4.6.0: اعترض 3 من 68، وهم Arctic Wolf وSecureAge وTrapmine">
 
-**النسخة المحمولة: 0 من 68.** لكن الثلاثة المعترضين لم يفحصوا ملف ZIP أصلًا، فلا يعني الصفر أنها أنظف من المثبّت. [افتح النتيجة في VirusTotal](https://www.virustotal.com/gui/file/5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83/detection)
+**النسخة المحمولة 4.6.0: 0 من 68.** لكن الثلاثة المعترضين لم يفحصوا ملف ZIP أصلًا، فلا يعني الصفر أنها أنظف من المثبّت. [افتح النتيجة في VirusTotal](https://www.virustotal.com/gui/file/5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83/detection)
 
 <img src="assets/screenshots/virustotal-portable.png" width="720" alt="نتيجة VirusTotal للنسخة المحمولة 4.6.0: لم يعترض أحد من 68">
 
@@ -439,13 +443,13 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 **ولا تكتفِ بكلامنا:**
 
 - **اقرأ الشيفرة:** كلها في هذا المستودع.
-- **انظر من أين جاء الملفان:** يبنيهما GitHub من هذه الشيفرة، لا جهازنا: [بناء 4.6.0](https://github.com/alimwork85-web/hafaclip/actions/runs/51165295989).
-- **تحقق من ملفك:** شغّل في PowerShell الأمر `Get-FileHash HafaClip.Setup.4.6.0.exe` وقارن الناتج:
+- **انظر من أين جاء الملفان:** يبنيهما GitHub من هذه الشيفرة، لا جهازنا: [بناء 4.7.0](https://github.com/alimwork85-web/hafaclip/actions/runs/51728282598).
+- **تحقق من ملفك:** شغّل في PowerShell الأمر `Get-FileHash HafaClip.Setup.4.7.0.exe` وقارن الناتج:
 
   | الملف | SHA-256 |
   |---|---|
-  | `HafaClip.Setup.4.6.0.exe` | `41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9` |
-  | `HafaClip.Portable.4.6.0.zip` | `5baf26c9e59759ee7bfa12ef7fb2b514f2c64d1e306ddeb1cd018b5a5a134f83` |
+  | `HafaClip.Setup.4.7.0.exe` | `510502dcadeb895c4fea17df90c05e69ca6fb7a8dc49210f69f7441e950a24f4` |
+  | `HafaClip.Portable.4.7.0.zip` | `55b1de52f0532d9fe29078e40b6147693701c27e402b53953c37f79ea275cd36` |
 
 - **افحصه بنفسك** في [VirusTotal](https://www.virustotal.com). وقد تتغير الأرقام قليلًا مع الوقت.
 
@@ -453,7 +457,7 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 ### الخصوصية
 
-ما تنسخه **لا يغادر جهازك أبدًا**. يُحفظ السجل على جهازك فقط في `%APPDATA%\edge-clipboard`، ونص الصور يقرؤه Windows محليًا. الاتصال الوحيد بالإنترنت فحص يومي لرقم آخر إصدار على GitHub، لا يرسل شيئًا عنك أو عن حافظتك، ويمكن إيقافه من الإعدادات (**تنبيه بالإصدارات الجديدة**). إلغاء التثبيت لا يحذف مجلد البيانات، فاحذفه بنفسك إن أردت مسح السجل.
+ما تنسخه **لا يغادر جهازك أبدًا**. يُحفظ السجل على جهازك فقط في `%APPDATA%\edge-clipboard` (الملف `items.json` ونسخته الاحتياطية `items.json.bak` ومجلد `images`)، ونص الصور يقرؤه Windows محليًا. الاتصال الوحيد بالإنترنت فحص يومي لرقم آخر إصدار على GitHub، لا يرسل شيئًا عنك أو عن حافظتك، ويمكن إيقافه من الإعدادات (**تنبيه بالإصدارات الجديدة**). إلغاء التثبيت لا يحذف مجلد البيانات، فاحذفه بنفسك إن أردت مسح السجل.
 
 ### ملاحظاتك ومشاركتك مرحّب بها
 
