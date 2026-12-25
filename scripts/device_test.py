@@ -561,7 +561,15 @@ if len(sys.argv) > 3:
     shot("9-portable-menu")
     menu = [c.Name for w in auto.GetRootControl().GetChildren() if w.ClassName == "#32768" for c, _ in auto.WalkControl(w, maxDepth=3)]
     check("portable: no 'Start with Windows' in its menu", any("Quit" in m for m in menu) and not any("Start with" in m for m in menu), menu)
-    press(0x1B)
+    leave = next((c.BoundingRectangle for w in auto.GetRootControl().GetChildren() if w.ClassName == "#32768"
+                  for c, _ in auto.WalkControl(w, maxDepth=3) if "Quit" in c.Name), None)
+    if leave:
+        click_at(leave.xcenter(), leave.ycenter())
+    end = time.time() + 15
+    while time.time() < end and app.poll() is None:
+        time.sleep(0.3)
+    check("portable: Quit closes it", app.poll() is not None, app.poll())
+    check("portable: the history is whole after Quit", any(i.get("text") == ptext for i in json.load(open(pitems, encoding="utf-8"))))
     check("portable: no crash.log", not os.path.exists(os.path.join(home, "data", "crash.log")))
 
 json.dump(results, open(os.path.join(OUT, "results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

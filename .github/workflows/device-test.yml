@@ -39,3 +39,34 @@ jobs:
         with:
           name: device-test
           path: device-test
+
+  # Another clean machine: from the last release to this one, and ways to lose the history.
+  data:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: hafaclip-installer
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - run: python -m pip install --quiet pillow uiautomation
+
+      - name: Upgrade and try to break it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R $env:GITHUB_REPOSITORY -p "HafaClip.Setup.*.exe" -D last
+          $last = (Get-ChildItem last/HafaClip.Setup.*.exe)[0].FullName
+          $setup = (Get-ChildItem HafaClip.Setup.*.exe)[0].FullName
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          python scripts/device_test_data.py $last $setup $v
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-test-data
+          path: device-test
