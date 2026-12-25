@@ -280,12 +280,13 @@ fn save(shared: &Shared) -> bool {
         }
         Err(err) => {
             guard.doomed.extend(doomed);
+            // Once, not at every try.
             if changed {
                 guard.notices.push(UNSAVED);
-            }
-            eprintln!("[store] save failed: {err}");
-            if let Ok(mut log) = OpenOptions::new().create(true).append(true).open(data_dir.join("save-errors.log")) {
-                let _ = writeln!(log, "{} {err}", now_ms());
+                eprintln!("[store] save failed: {err}");
+                if let Ok(mut log) = OpenOptions::new().create(true).append(true).open(data_dir.join("save-errors.log")) {
+                    let _ = writeln!(log, "{} {err}", now_ms());
+                }
             }
         }
     }
