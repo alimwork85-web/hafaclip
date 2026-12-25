@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use store::{HistoryStore, PruneRules};
+use store::{read_patiently, set_aside, write_whole, HistoryStore, PruneRules};
 use tauri::http::{header::CONTENT_TYPE, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -75,6 +75,7 @@ pub struct AppState {
     pub store: Arc<HistoryStore>,
     pub watcher: Arc<ClipboardWatcher>,
     pub settings: Mutex<Settings>,
+    settings_unread: bool,
     pub paused: AtomicBool,
     pub tray: Mutex<Option<TrayState>>,
     pub update_version: Mutex<Option<String>>,
@@ -85,11 +86,11 @@ pub struct AppState {
 
 impl AppState {
     fn save_settings(&self, s: &Settings) {
-        let file = self.store.data_dir().join("settings.json");
-        if let Ok(json) = serde_json::to_string_pretty(s) {
-            if let Err(err) = fs::write(file, json) {
-                eprintln!("[settings] save failed: {err}");
-            }
+        if self.settings_unread {
+            return; // what the file holds was never read, so it is not written over
+        }
+        if let Err(err) = store_settings(&self.store.data_dir(), s) {
+            eprintln!("[settings] save failed: {err}");
         }
     }
 
@@ -136,10 +137,27 @@ impl AppState {
     }
 }
 
-fn load_settings(data_dir: &Path) -> Settings {
+// Shown like the store's notices; the Arabic text is in i18n.js.
+const SETTINGS_DAMAGED: &str = "The settings file was damaged, so the settings are back to their defaults, ignored programs included. The damaged file is kept in the data folder";
+const SETTINGS_HELD: &str = "Another program was holding the settings file, so the defaults are in use. Restart HafaClip to get yours back; changes made before that are not saved";
+
+fn store_settings(data_dir: &Path, s: &Settings) -> std::io::Result<()> {
+    write_whole(&data_dir.join("settings.json"), &serde_json::to_vec_pretty(s)?)
+}
+
+/// The saved settings, or the defaults and what to tell the user about them.
+fn load_settings(data_dir: &Path) -> (Settings, Option<&'static str>) {
     let settings_file = data_dir.join("settings.json");
-    let mut settings = match fs::read_to_string(&settings_file) {
-        Ok(raw) => serde_json::from_str::<Settings>(&raw).unwrap_or_else(|_| Settings::default()),
+    let mut notice = None;
+    let mut settings = match read_patiently(&settings_file, 20) {
+        Ok(raw) => serde_json::from_slice::<Settings>(&raw).unwrap_or_else(|_| {
+            notice = Some(if set_aside(&settings_file).is_ok() { SETTINGS_DAMAGED } else { SETTINGS_HELD });
+            Settings::default()
+        }),
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            notice = Some(SETTINGS_HELD);
+            Settings::default()
+        }
         Err(_) => {
             let mut s = Settings::default();
             if data_dir.join("items.json").exists() {
@@ -155,7 +173,10 @@ fn load_settings(data_dir: &Path) -> Settings {
             "light".into()
         };
     }
-    settings
+    if notice == Some(SETTINGS_DAMAGED) {
+        let _ = store_settings(data_dir, &settings); // so the next start does not tell it again
+    }
+    (settings, notice)
 }
 
 fn push_items(app: &AppHandle, items: &[HistoryItem]) {
@@ -1202,7 +1223,11 @@ pub fn run() {
     clean_temp(&dir);
 
     let store = Arc::new(HistoryStore::open(dir.clone()));
-    let settings = load_settings(&dir);
+    let (settings, notice) = load_settings(&dir);
+    let settings_unread = notice == Some(SETTINGS_HELD);
+    if let Some(notice) = notice {
+        store.add_notice(notice);
+    }
     store.prune(Some(PruneRules {
         limit: settings.history_limit,
         max_age_days: settings.auto_delete_days,
@@ -1296,6 +1321,7 @@ pub fn run() {
                 store,
                 watcher,
                 settings: Mutex::new(settings),
+                settings_unread,
                 paused: AtomicBool::new(false),
                 tray: Mutex::new(Some(tray_state)),
                 update_version: Mutex::new(None),
@@ -1452,5 +1478,47 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "fresh\n");
         let _ = std::fs::remove_file(&log);
         assert!(super::local_time().len() >= 19);
+    }
+
+    #[test]
+    fn damaged_settings_are_kept_and_told() {
+        for damage in [&b""[..], b"{\"ignoredApps\": [\"kee", b"{\"theme\": \"\xff\"}"] {
+            let dir = std::env::temp_dir().join(format!("hafaclip-settings-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("settings.json"), damage).unwrap();
+            let (_, notice) = super::load_settings(&dir);
+            let again = super::load_settings(&dir).1;
+            let kept = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|f| f.unwrap().path())
+                .find(|p| p.to_string_lossy().contains("settings.json.corrupt-"))
+                .map(|p| std::fs::read(p).unwrap());
+            let _ = std::fs::remove_dir_all(&dir);
+            assert_eq!(kept.as_deref(), Some(damage));
+            assert_eq!((notice, again), (Some(super::SETTINGS_DAMAGED), None));
+        }
+    }
+
+    #[test]
+    fn settings_come_back_as_saved_and_a_failed_save_keeps_the_older_ones() {
+        let dir = std::env::temp_dir().join(format!("hafaclip-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::load_settings(&dir).1, None); // a first start has nothing to tell
+        let mut s = super::Settings { ignored_apps: vec!["keepass.exe".into()], ..Default::default() };
+        super::store_settings(&dir, &s).unwrap();
+        std::fs::create_dir(dir.join("settings.json.tmp")).unwrap(); // the next save cannot be written
+        s.ignored_apps.clear();
+        assert!(super::store_settings(&dir, &s).is_err());
+        let (back, notice) = super::load_settings(&dir);
+        #[cfg(windows)]
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _hold = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("settings.json")).unwrap();
+            super::load_settings(&dir).1
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((back.ignored_apps, notice), (vec!["keepass.exe".to_string()], None));
+        #[cfg(windows)]
+        assert_eq!(held, Some(super::SETTINGS_HELD));
     }
 }

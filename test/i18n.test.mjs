@@ -39,9 +39,9 @@ test('Arabic time and digits labels', () => {
   assert.equal(t('ar', 'pasteWesternDigits'), 'لصق بأرقام غربية (0-9)')
 })
 
-test('every notice the store can raise has its Arabic text', () => {
-  const store = readFileSync(new URL('../src-tauri/src/store.rs', import.meta.url), 'utf8')
-  const notices = [...store.matchAll(/^(?:pub )?const [A-Z_]+: &str =\s*"(.+)";/gm)].map((m) => m[1])
-  assert.ok(notices.length >= 4)
+test('every notice about the saved files has its Arabic text', () => {
+  const rust = ['store', 'lib'].map((f) => readFileSync(new URL(`../src-tauri/src/${f}.rs`, import.meta.url), 'utf8')).join('\n')
+  const notices = [...rust.matchAll(/^const [A-Z_]+: &str = "([A-Z].+ .+)";/gm)].map((m) => m[1])
+  assert.equal(notices.length, 8)
   for (const n of notices) assert.notEqual(t('ar', n), n)
 })

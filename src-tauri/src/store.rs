@@ -324,6 +324,10 @@ impl HistoryStore {
         self.inner.0.lock().unwrap().notices.clone()
     }
 
+    pub fn add_notice(&self, notice: &'static str) {
+        self.inner.0.lock().unwrap().notices.push(notice);
+    }
+
     pub fn dismiss_notice(&self, notice: &str) {
         self.inner.0.lock().unwrap().notices.retain(|n| *n != notice);
     }
