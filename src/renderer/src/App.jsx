@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { handleBackground, HANDLE_LENGTHS, HANDLE_THICKNESS, handleTop, isInHotZone, panelGap, panelShift, PANEL_WIDTHS } from './hotZone'
 import ItemCard from './ItemCard'
@@ -12,6 +13,9 @@ import { fixLayout } from './layout'
 
 // How long "Undo" stays after a deletion; the store waits a little longer (UNDO_FOR in store.rs).
 const UNDO_MS = 8000
+
+// Cards drawn at first; the rest come as the list scrolls. More than a tall screen of compact cards.
+const FIRST_CARDS = 40
 
 // `q` arrives already normalized.
 const matches = (item, q) => {
@@ -281,6 +285,7 @@ export default function App() {
     if (!expanded) {
       setPreviewId(null)
       setQrState(null)
+      if (!listRef.current?.scrollTop) setDrawn({}) // closed at the top: the next copies redraw only the first cards
     } else setSweep(0)
   }, [expanded])
   useEffect(() => window.panel.setPreview(sideOpen), [sideOpen])
@@ -345,13 +350,19 @@ export default function App() {
       if (!inList) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         // ↓ from search goes to the first card; ↑ from the first card goes back to search. Enter on a card pastes it.
-        const cards = [...document.querySelectorAll('.list .card')]
+        let cards = [...document.querySelectorAll('.list .card')]
         const i = cards.indexOf(document.activeElement)
+        if (e.key === 'ArrowDown' && i >= 0 && i === cards.length - 1) {
+          keys.current.drawAll()
+          cards = [...document.querySelectorAll('.list .card')]
+        }
         const next = e.target === searchRef.current ? (e.key === 'ArrowDown' ? cards[0] : null) : i < 0 ? null : e.key === 'ArrowDown' ? cards[i + 1] : (cards[i - 1] ?? searchRef.current)
         if (next) {
           e.preventDefault()
           next.focus()
         }
+      } else if (e.key === 'End' && !e.target.closest?.('input, textarea')) {
+        keys.current.drawAll() // the browser then scrolls to the real end
       } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input, textarea')) {
         searchRef.current?.focus() // focused during keydown, so this key's character lands in the box
       }
@@ -541,11 +552,27 @@ export default function App() {
     setToast({ text: tr('tagRemoved', n), tone: 'ok' })
   }
   const visible = items.filter((i) => inCategory(i, activeCat) && (!currentTag || i.tag === currentTag) && (!q || matches(i, q)))
+  // Doubling keeps the redraws few on the way down; another tab, search or filter starts over.
+  const listKey = JSON.stringify([activeCat, currentTag, q])
+  const [drawn, setDrawn] = useState({})
+  const limit = drawn.key === listKey ? drawn.count : FIRST_CARDS
+  const drawMore = (count = limit * 2) => setDrawn({ key: listKey, count })
   // Numbered cards lead the pinned section in number order; the rest keep their order.
   const pinned = visible.filter((i) => i.pinned).sort((a, b) => (a.slot ?? 10) - (b.slot ?? 10))
   const recent = visible.filter((i) => !i.pinned)
+  const pinnedDrawn = pinnedOpen ? pinned.slice(0, limit) : []
+  const recentDrawn = recent.slice(0, limit - pinnedDrawn.length)
+  const undrawn = (pinnedOpen ? pinned.length : 0) + recent.length > limit
+  const endRef = useRef(null)
+  useEffect(() => {
+    if (!undrawn) return
+    const near = new IntersectionObserver(([e]) => e.isIntersecting && drawMore(), { root: listRef.current, rootMargin: '1500px' })
+    near.observe(endRef.current)
+    return () => near.disconnect()
+  }, [undrawn, limit, listKey])
   const inList = tab !== 'settings' && tab !== 'emoji' && !selected.length
-  keys.current = { items, paste, inList, previewOpen: sideOpen }
+  const drawAll = () => undrawn && flushSync(() => drawMore(Infinity))
+  keys.current = { items, paste, inList, previewOpen: sideOpen, drawAll }
   // Which card holds each Alt+N number, for the number menu on every card.
   const slots = Object.fromEntries(items.filter((i) => i.slot).map((i) => [i.slot, i]))
   // Items per tab (pinned included); while searching, the open tab shows "matches of total".
@@ -818,10 +845,11 @@ export default function App() {
                 </button>
               </motion.li>
             )}
-            {pinnedOpen && pinned.map(card)}
-            {pinned.length > 0 && recent.length > 0 && <motion.li key="recent-head" className="group" layout="position" transition={headMove}>{tr('recent')} · {recent.length}</motion.li>}
-            {recent.map(card)}
+            {pinnedDrawn.map(card)}
+            {pinned.length > 0 && recentDrawn.length > 0 && <motion.li key="recent-head" className="group" layout="position" transition={headMove}>{tr('recent')} · {recent.length}</motion.li>}
+            {recentDrawn.map(card)}
             </AnimatePresence>
+            {undrawn && <li ref={endRef} aria-hidden="true" />}
           </ul>
         ) : (
           <div className="empty">
