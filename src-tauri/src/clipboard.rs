@@ -442,6 +442,25 @@ pub enum ReadOutcome {
 /// Reads the current Windows clipboard according to `policy`.
 #[cfg(windows)]
 pub fn read_clipboard(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome {
+    unchanged(images_dir, || unsafe { GetClipboardSequenceNumber() }, || read_once(images_dir, policy))
+}
+
+/// The clipboard is opened more than once for one read. If it changed in between, the content may not be
+/// what the "sensitive" mark and the program's name were read for, so it is dropped and read again.
+fn unchanged(images_dir: &Path, seq: impl Fn() -> u32, read: impl FnOnce() -> ReadOutcome) -> ReadOutcome {
+    let before = seq();
+    let outcome = read();
+    if seq() == before {
+        return outcome;
+    }
+    if let ReadOutcome::Item(HistoryItem { data: ItemData::Image { image, .. }, .. }) = &outcome {
+        let _ = fs::remove_file(images_dir.join(image));
+    }
+    ReadOutcome::Busy
+}
+
+#[cfg(windows)]
+fn read_once(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome {
     let app = source_app();
     let Some(sensitive) = is_sensitive() else {
         return ReadOutcome::Busy;
@@ -954,5 +973,25 @@ mod tests {
             Some("chrome.exe")
         );
         assert_eq!(normalize_source_app(None), None);
+    }
+
+    #[test]
+    fn a_clipboard_that_changes_while_read_is_read_again() {
+        let dir = std::env::temp_dir().join(format!("hafaclip-clip-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let read = |changes: bool| {
+            let seq = std::cell::Cell::new(7);
+            unchanged(&dir, || seq.get(), || {
+                fs::write(dir.join("a.png"), b"png").unwrap();
+                seq.set(if changes { 8 } else { 7 });
+                let data = ItemData::Image { image: "a.png".into(), width: 1, height: 1, hash: "a".into(), ocr_text: None };
+                ReadOutcome::Item(HistoryItem { id: "a".into(), created_at: 1, pinned: false, slot: None, app: None, tag: None, data })
+            })
+        };
+        let steady = matches!(read(false), ReadOutcome::Item(_)) && dir.join("a.png").exists();
+        let changed = matches!(read(true), ReadOutcome::Busy);
+        let left = dir.join("a.png").exists();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(steady && changed && !left, "{steady} {changed} {left}");
     }
 }
