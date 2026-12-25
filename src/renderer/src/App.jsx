@@ -681,7 +681,8 @@ export default function App() {
           </button>
         </header>
         <TabStrip lang={lang} tab={tab} onPick={setTab} counts={counts} />
-        {notices.map((n) => (
+        {/* One at a time: two would leave a short panel no room for the list. */}
+        {notices.slice(0, 1).map((n) => (
           <div key={n} className="toolbar selection-bar update-bar notice-bar" role="alert">
             <span>{tr(n)}</span>
             <button onClick={() => (setNotices(notices.filter((x) => x !== n)), window.panel.dismissNotice(n))}>{tr('close')}</button>

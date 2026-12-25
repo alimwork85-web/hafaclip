@@ -528,10 +528,10 @@ const STRINGS = {
       'تعذّر حفظ السجل، وحافة تعيد المحاولة. ما تنسخه الآن يضيع إن أُغلقت قبل نجاحها',
     'The history file was damaged and has been restored from its backup. The damaged file is kept in the data folder':
       'ملف السجل كان تالفًا، واستُرجع من نسخته الاحتياطية. الملف التالف محفوظ في مجلد البيانات',
-    'The settings file was damaged, so the settings are back to their defaults, ignored programs included. The damaged file is kept in the data folder':
-      'ملف الإعدادات كان تالفًا، فعادت الإعدادات إلى الأصل ومعها البرامج المتجاهلة. الملف التالف محفوظ في مجلد البيانات',
-    'Another program was holding the settings file, so the defaults are in use. Restart HafaClip to get yours back; changes made before that are not saved':
-      'كان برنامج آخر يمسك ملف الإعدادات، فالإعدادات الآن هي الأصلية. أعد تشغيل حافة لترجع إعداداتك، وما تغيّره قبل ذلك لا يُحفظ',
+    'The settings file was damaged and is kept in the data folder. Settings are back to defaults, ignored programs included':
+      'ملف الإعدادات كان تالفًا، وهو محفوظ في مجلد البيانات. عادت الإعدادات إلى الأصل ومعها البرامج المتجاهلة',
+    'Another program was holding the settings file. Restart HafaClip to get your settings back; changes made now are not saved':
+      'كان برنامج آخر يمسك ملف الإعدادات. أعد تشغيل حافة لترجع إعداداتك، وما تغيّره الآن لا يُحفظ',
     'Another program is holding the history file. Your items come back once it lets go; until then nothing is saved':
       'برنامج آخر يمسك ملف السجل. تعود عناصرك حين يتركه، ولا يُحفظ شيء قبل ذلك',
     pauseCapturing: 'إيقاف الالتقاط مؤقتًا',

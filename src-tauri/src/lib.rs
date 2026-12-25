@@ -138,8 +138,8 @@ impl AppState {
 }
 
 // Shown like the store's notices; the Arabic text is in i18n.js.
-const SETTINGS_DAMAGED: &str = "The settings file was damaged, so the settings are back to their defaults, ignored programs included. The damaged file is kept in the data folder";
-const SETTINGS_HELD: &str = "Another program was holding the settings file, so the defaults are in use. Restart HafaClip to get yours back; changes made before that are not saved";
+const SETTINGS_DAMAGED: &str = "The settings file was damaged and is kept in the data folder. Settings are back to defaults, ignored programs included";
+const SETTINGS_HELD: &str = "Another program was holding the settings file. Restart HafaClip to get your settings back; changes made now are not saved";
 
 fn store_settings(data_dir: &Path, s: &Settings) -> std::io::Result<()> {
     write_whole(&data_dir.join("settings.json"), &serde_json::to_vec_pretty(s)?)
