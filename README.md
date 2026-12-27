@@ -19,6 +19,8 @@
 
 **HafaClip** (حافة, Arabic for *edge*; previously named Edge Clipboard) is a free, open-source clipboard manager for Windows built with **Tauri 2 & Rust**. It hides as a thin line on the edge of your screen; move the mouse there (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) and your clipboard history slides out. Everything stays on your computer.
 
+**New in 4.8.** **Formatting stays.** Text you copy from a web page or Word keeps its fonts, colours, links and tables, and pastes back with them; choose **Paste as plain text** when you want the words alone. And **Paste in order**: pick several cards, paste the first, then press <kbd>Alt</kbd>+<kbd>0</kbd> for each one after it.
+
 **New in 4.7.** **Your history is safer.** Deleting something by mistake? **Undo** stays on screen for 8 seconds to bring it back. HafaClip keeps a backup copy of your history and falls back to it if the main file is damaged, tries again when a save fails, and tells you when something goes wrong. A long history is also much quicker to search.
 
 **New in 4.6.** **Export and import** your history, images and settings as one ZIP file (Settings → Backup). Importing can merge the file into your history or replace it, and it tells you what will change first.
@@ -90,9 +92,13 @@ Keep 250, 500, 750 or 1000 items, optionally auto-delete after 30 or 40 days. **
 
 Paste straight into the app you were using, or just copy with a click.
 
+**New in 4.8.** Fill a form without going back and forth: <kbd>Ctrl</kbd>+click the cards in the order you want, then **Paste in order**. The first is pasted at once, and each <kbd>Alt</kbd>+<kbd>0</kbd> pastes the next. <kbd>Alt</kbd>+<kbd>0</kbd> belongs to HafaClip only until the last one is pasted or you press Cancel. Needs Settings → Merging and groups.
+
 <img src="assets/features/paste-as-en.svg" alt="Paste as…" height="44">
 
 Clean tracking-free links, clean single-line text, Western digits (٠١٢ → 012) or without Arabic diacritics, extract & paste text from images (OCR), or show an offline QR code for your phone — without changing the saved item.
+
+**New in 4.8.** Copied text keeps its formatting, and ⋯ → **Paste as plain text (no formatting)** leaves it out. Text you copied before 4.8 has no formatting saved, very large formatting (over 256 KB) is not kept, and merged text and text dragged out stay plain.
 
 <img src="assets/features/pictures-en.svg" alt="Pictures as files" height="44">
 
@@ -217,6 +223,8 @@ Found something in the code that worries you? [Open an issue](https://github.com
 | Copy an item | Click its card |
 | Paste into the previous app | <kbd>Enter</kbd> on a card, <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd>, or hover a card → ↩ button |
 | Paste with Western digits / without diacritics | Hover a text card → ⋯ button |
+| Paste without the formatting | Hover a text card → ⋯ → **Paste as plain text (no formatting)** |
+| Paste several items one after another | <kbd>Ctrl</kbd>+click them in order → **Paste in order**, then <kbd>Alt</kbd>+<kbd>0</kbd> for each next one |
 | Fix text typed in the wrong keyboard language | Hover a text card → ⇄ button (adds the fixed text as a new item) |
 | Copy part of a text | Select the words → **Copy selection** (or <kbd>Ctrl</kbd>+<kbd>C</kbd>) |
 | Pin / unpin | Hover a card → 📌 button |
@@ -278,6 +286,8 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 <h1 align="center">حافة · HafaClip <sub><sup>(Edge Clipboard)</sup></sub></h1>
 
 **حافة (HafaClip)**، واسمه السابق Edge Clipboard، مدير حافظة مجاني ومفتوح المصدر لنظام Windows مبني بـ **Tauri 2 وRust**. يختبئ كخط رفيع على حافة الشاشة؛ حرّك الفأرة إليه (أو اضغط <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) فينزلق لك سجل كل ما نسخته. كل شيء يبقى على جهازك.
+
+**جديد في 4.8.** **التنسيق يبقى.** ما تنسخه من صفحة ويب أو من Word يحتفظ بخطوطه وألوانه وروابطه وجداوله ويُلصق بها، واختر **لصق كنص عادي** حين تريد الكلام وحده. و**لصق بالترتيب**: حدّد عدة بطاقات، فتُلصق الأولى، ثم اضغط <kbd>Alt</kbd>+<kbd>0</kbd> لكل واحدة بعدها.
 
 **جديد في 4.7.** **سجلك أكثر أمانًا.** حذفت شيئًا بالخطأ؟ زر **تراجع** يعيده، ويبقى ظاهرًا 8 ثوانٍ. وتحتفظ حافة بنسخة احتياطية من سجلك وترجع إليها إن تلف الملف الأصلي، وتعيد المحاولة إن تعذّر الحفظ، وتخبرك إن حدث خلل. والبحث في السجل الطويل أسرع بكثير.
 
@@ -346,9 +356,13 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 الصق مباشرة في البرنامج الذي كنت تعمل فيه، أو انسخ بنقرة.
 
+**جديد في 4.8.** املأ نموذجًا دون ذهاب وعودة: حدّد البطاقات بـ<kbd>Ctrl</kbd>+نقرة بالترتيب الذي تريده، ثم **لصق بالترتيب**. تُلصق الأولى فورًا، وكل <kbd>Alt</kbd>+<kbd>0</kbd> يلصق التالية. و<kbd>Alt</kbd>+<kbd>0</kbd> محجوز لحافة إلى أن تُلصق الأخيرة أو تضغط إلغاء. وتحتاج إلى تفعيل الإعدادات ← الدمج والمجموعات.
+
 <img src="assets/features/paste-as-ar.svg" alt="لصق بعد تحويل" height="44">
 
 روابط نظيفة بلا تتبع، أو نص منظّف بسطر واحد، أو أرقام غربية (٠١٢ ← 012) أو بدون تشكيل، أو استخراج ولصق النص من الصور مباشرةً (OCR)، أو عرض رمز QR فوري بلا إنترنت لجوالك — دون تغيير العنصر المحفوظ.
+
+**جديد في 4.8.** النص المنسوخ يحتفظ بتنسيقه، و⋯ ← **لصق كنص عادي (بلا تنسيق)** يتركه. وما نسخته قبل 4.8 لم يُحفظ له تنسيق، ولا يُحفظ التنسيق الكبير جدًا (فوق 256 كيلوبايت)، والنص المدمج والنص المسحوب إلى الخارج يبقيان نصًا عاديًا.
 
 <img src="assets/features/pictures-ar.svg" alt="الصور كملفات" height="44">
 
