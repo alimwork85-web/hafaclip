@@ -29,7 +29,7 @@ use drag::{
 use hot_zone::{is_in_hot_zone, is_near_hot_zone};
 use i18n::resolve_lang;
 use ocr::{shared_ocr, OcrWorker};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -82,6 +82,9 @@ pub struct AppState {
     window_state: Mutex<WindowBehavior>,
     pub quitting: AtomicBool,
     pub _instance_guard: SingleInstanceGuard,
+    /// Items still to paste one after another; see `queue_start`.
+    paste_queue: Mutex<VecDeque<String>>,
+    queue_pasting: AtomicBool,
 }
 
 impl AppState {
@@ -737,6 +740,107 @@ async fn items_paste_part(app: AppHandle, id: String, part_id: String) -> Action
     ActionResult::ok()
 }
 
+/// Pressed in any program, pastes the next item of the paste stack.
+const QUEUE_KEY: &str = "Alt+0";
+
+/// The next item of the stack that still exists; deleted ones are passed over.
+fn take_next(queue: &mut VecDeque<String>, exists: impl Fn(&str) -> bool) -> Option<String> {
+    while let Some(id) = queue.pop_front() {
+        if exists(&id) {
+            return Some(id);
+        }
+    }
+    None
+}
+
+fn queue_changed(app: &AppHandle, left: usize) {
+    if left == 0 {
+        let _ = app.global_shortcut().unregister(QUEUE_KEY);
+    }
+    let _ = app.emit("queue:changed", left);
+}
+
+/// Alt+0: pastes the next item into the program in front. A press while one is still pasting is left alone,
+/// so the items cannot come out of order.
+fn paste_next_queued(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.queue_pasting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = handle.state::<AppState>();
+        let (next, left) = {
+            let mut queue = state.paste_queue.lock().unwrap();
+            let next = take_next(&mut queue, |id| state.store.find_item(id).is_some());
+            (next, queue.len())
+        };
+        if let Some(id) = next {
+            if copy_item_inner(&handle, &id).ok {
+                let (interactive, previous) = {
+                    let ws = state.window_state.lock().unwrap();
+                    (ws.interactive, ws.previous_window)
+                };
+                if interactive {
+                    paste_back(&handle).await;
+                } else {
+                    let target = foreground_paste_target().unwrap_or(previous);
+                    let _ = tauri::async_runtime::spawn_blocking(move || paste_into(target)).await;
+                }
+            }
+        }
+        queue_changed(&handle, left);
+        state.queue_pasting.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Pastes the first of `ids` now and keeps the rest, in the order they were chosen, for Alt+0.
+#[tauri::command]
+async fn queue_start(app: AppHandle, ids: Vec<String>) -> ActionResult {
+    let state = app.state::<AppState>();
+    if state.settings.lock().unwrap().shortcut.eq_ignore_ascii_case(QUEUE_KEY) {
+        return ActionResult::err("Alt+0 opens the panel, so it cannot paste the next item");
+    }
+    let mut queue: VecDeque<String> = ids.into_iter().collect();
+    let Some(first) = take_next(&mut queue, |id| state.store.find_item(id).is_some()) else {
+        return ActionResult::err("Item not found");
+    };
+    let left = queue.len();
+    let gs = app.global_shortcut();
+    if left > 0 && !gs.is_registered(QUEUE_KEY) {
+        let handle = app.clone();
+        let registered = gs.on_shortcut(QUEUE_KEY, move |_app, _shortcut, event| {
+            if event.state == ShortcutState::Pressed {
+                paste_next_queued(&handle);
+            }
+        });
+        if registered.is_err() {
+            return ActionResult::err("Another program uses Alt+0");
+        }
+    }
+    *state.paste_queue.lock().unwrap() = queue;
+    let res = copy_item_inner(&app, &first);
+    if !res.ok {
+        state.paste_queue.lock().unwrap().clear();
+        queue_changed(&app, 0);
+        return res;
+    }
+    queue_changed(&app, left);
+    paste_back(&app).await;
+    res
+}
+
+#[tauri::command]
+fn queue_cancel(app: AppHandle, state: tauri::State<AppState>) {
+    state.paste_queue.lock().unwrap().clear();
+    queue_changed(&app, 0);
+}
+
+#[tauri::command]
+fn queue_get(state: tauri::State<AppState>) -> usize {
+    state.paste_queue.lock().unwrap().len()
+}
+
 #[tauri::command]
 fn items_extract(app: AppHandle, state: tauri::State<AppState>, id: String, part_id: String) {
     let items = state.store.extract(&id, &part_id);
@@ -1340,6 +1444,8 @@ pub fn run() {
                 }),
                 quitting: AtomicBool::new(false),
                 _instance_guard: instance_guard,
+                paste_queue: Mutex::new(VecDeque::new()),
+                queue_pasting: AtomicBool::new(false),
             });
 
             place_window(&win, &edge, &panel_width, false);
@@ -1422,6 +1528,9 @@ pub fn run() {
             items_copy,
             items_paste,
             items_paste_part,
+            queue_start,
+            queue_cancel,
+            queue_get,
             items_extract,
             items_rename,
             items_pin,
@@ -1474,6 +1583,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(text.contains("boom 42") && text.contains("lib.rs") && text.contains("'crash-test'"), "{text}");
         assert!(events.contains("closed by a panic"), "{events}");
+    }
+
+    #[test]
+    fn the_paste_stack_keeps_the_chosen_order_and_passes_over_deleted_items() {
+        let mut queue: std::collections::VecDeque<String> = ["c", "gone", "a", "b"].map(String::from).into();
+        let exists = |id: &str| id != "gone";
+        assert_eq!(super::take_next(&mut queue, exists).as_deref(), Some("c"));
+        assert_eq!(super::take_next(&mut queue, exists).as_deref(), Some("a"));
+        assert_eq!(super::take_next(&mut queue, exists).as_deref(), Some("b"));
+        assert_eq!(super::take_next(&mut queue, exists), None);
+        assert!(queue.is_empty());
     }
 
     #[test]
