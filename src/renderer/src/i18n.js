@@ -24,6 +24,9 @@ const STRINGS = {
     selection: 'Selection',
     selected: (n) => `${n} selected`,
     merge: 'Merge',
+    pasteInOrder: 'Paste in order',
+    pasteInOrderTitle: 'Pastes the first now; then each Alt+0 pastes the next, in the order you picked them',
+    queueLeft: (n) => `Alt+0 pastes the next: ${n} left`,
     cancel: 'Cancel',
     search: 'Search…',
     searchHistory: 'Search history',
@@ -279,6 +282,9 @@ const STRINGS = {
     selection: 'التحديد',
     selected: (n) => `المحدد: ${n}`,
     merge: 'دمج',
+    pasteInOrder: 'لصق بالترتيب',
+    pasteInOrderTitle: 'يلصق الأول الآن، ثم كل Alt+0 يلصق التالي بترتيب اختيارك',
+    queueLeft: (n) => `Alt+0 يلصق التالي، والباقي ${n}`,
     cancel: 'إلغاء',
     search: 'بحث…',
     searchHistory: 'البحث في السجل',
@@ -550,7 +556,9 @@ const STRINGS = {
     'Could not write files to the clipboard': 'تعذّر وضع الملفات في الحافظة',
     'These files no longer exist': 'هذه الملفات لم تعد موجودة',
     'No text found in image': 'لم يُعثر على نص في الصورة',
-    'Text is too long for a QR code': 'النص أطول من أن يوضع في رمز QR'
+    'Text is too long for a QR code': 'النص أطول من أن يوضع في رمز QR',
+    'Alt+0 opens the panel, so it cannot paste the next item': 'Alt+0 يفتح اللوحة، فلا يمكنه لصق العنصر التالي',
+    'Another program uses Alt+0': 'برنامج آخر يستخدم Alt+0'
   }
 }
 

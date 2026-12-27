@@ -53,6 +53,8 @@ export default function App() {
   const [confirmClear, setConfirmClear] = useState(false)
   const [dropping, setDropping] = useState(false)
   const [selected, setSelected] = useState([])
+  // Items left in the paste stack: each Alt+0 pastes the next one, in the order they were picked.
+  const [queueLeft, setQueueLeft] = useState(0)
   const [tab, setTab] = useState('all')
   const [fileFilter, setFileFilter] = useState(null)
   const [activeTag, setActiveTag] = useState(null)
@@ -253,11 +255,14 @@ export default function App() {
     const offNotices = window.panel.onNotices(setNotices)
     window.panel.getUpdate().then(setUpdate)
     const offUpdate = window.panel.onUpdate(setUpdate)
+    window.panel.getQueue().then(setQueueLeft)
+    const offQueue = window.panel.onQueue(setQueueLeft)
     return () => {
       offSettings()
       offItems()
       offNotices()
       offUpdate()
+      offQueue()
     }
   }, [])
 
@@ -591,6 +596,17 @@ export default function App() {
     setSelected([])
     setToast({ text: tr('merged'), tone: 'ok' })
   }
+  // Pastes the first picked item now; Alt+0 then pastes the others one by one, in the order they were picked.
+  const pasteInOrder = async () => {
+    const ids = selected
+    setSelected([])
+    collapse()
+    const r = await window.panel.startQueue(ids)
+    if (!r.ok) {
+      setExpanded(true)
+      setToast({ text: tr(r.error), tone: 'error' })
+    }
+  }
 
   const card = (item) => (
     <ItemCard
@@ -722,6 +738,12 @@ export default function App() {
             <button onClick={() => setUpdate(null)}>{tr('later')}</button>
           </div>
         )}
+        {queueLeft > 0 && (
+          <div className="toolbar selection-bar update-bar" role="status">
+            <span>{tr('queueLeft', queueLeft)}</span>
+            <button onClick={() => window.panel.cancelQueue()}>{tr('cancel')}</button>
+          </div>
+        )}
         {tab === 'settings' ? (
           <SettingsPanel lang={lang} settings={settings} items={items} onChange={updateSettings} heldOpen={stayOpen} onHoldOpen={setStayOpen} />
         ) : tab === 'emoji' ? (
@@ -732,6 +754,7 @@ export default function App() {
           <motion.div className="toolbar selection-bar" role="toolbar" aria-label={tr('selection')} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
             <motion.span key={selected.length} initial={{ y: -5, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.16 }}>{tr('selected', selected.length)}</motion.span>
             <button className="primary" onClick={merge} disabled={selected.length < 2}>{tr('merge')}</button>
+            <button onClick={pasteInOrder} disabled={selected.length < 2} title={tr('pasteInOrderTitle')}>{tr('pasteInOrder')}</button>
             <button onClick={() => setSelected([])}>{tr('cancel')}</button>
           </motion.div>
         ) : (
