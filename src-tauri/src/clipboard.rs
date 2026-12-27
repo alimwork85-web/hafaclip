@@ -47,6 +47,8 @@ struct ClipboardFormats {
     viewer_ignore: u32,
     can_include: u32,
     png: u32,
+    html: u32,
+    rtf: u32,
 }
 
 #[cfg(windows)]
@@ -60,6 +62,8 @@ fn formats() -> &'static ClipboardFormats {
             viewer_ignore: RegisterClipboardFormatW(&HSTRING::from("Clipboard Viewer Ignore")),
             can_include: RegisterClipboardFormatW(&HSTRING::from("CanIncludeInClipboardHistory")),
             png: RegisterClipboardFormatW(&HSTRING::from("PNG")),
+            html: RegisterClipboardFormatW(&HSTRING::from("HTML Format")),
+            rtf: RegisterClipboardFormatW(&HSTRING::from("Rich Text Format")),
         }
     })
 }
@@ -508,6 +512,16 @@ fn read_once(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome {
             if !policy.capture_text {
                 return ReadOutcome::EmptyOrIgnored;
             }
+            // The formatting the app put beside the text, so a paste keeps fonts, colours, links and tables.
+            let f = formats();
+            let html = match read_clipboard_bytes(f.html) {
+                None => return ReadOutcome::Busy,
+                Some(bytes) => bytes.and_then(|b| rich_html(&b)),
+            };
+            let rtf = match read_clipboard_bytes(f.rtf) {
+                None => return ReadOutcome::Busy,
+                Some(bytes) => bytes.and_then(|b| rich_rtf(&b)),
+            };
             return ReadOutcome::Item(HistoryItem {
                 id,
                 created_at,
@@ -515,7 +529,7 @@ fn read_once(images_dir: &Path, policy: &CapturePolicy) -> ReadOutcome {
                 slot: None,
                 app,
                 tag: None,
-                data: ItemData::Text { text },
+                data: ItemData::Text { text, html, rtf },
             });
         }
     }
@@ -648,6 +662,67 @@ pub fn write_text(_text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The most of one rich format kept with a copy; a bigger one is left out and the plain text is kept.
+pub const RICH_LIMIT: usize = 256 * 1024;
+
+fn without_trailing_nuls(bytes: &[u8]) -> &[u8] {
+    let end = bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    &bytes[..end]
+}
+
+/// Keeps a clipboard "HTML Format" block as it came (its header's offsets stay true), if it is whole and small enough.
+pub fn rich_html(bytes: &[u8]) -> Option<String> {
+    let bytes = without_trailing_nuls(bytes);
+    if bytes.is_empty() || bytes.len() > RICH_LIMIT {
+        return None;
+    }
+    let html = std::str::from_utf8(bytes).ok()?;
+    (html.starts_with("Version:") && html.contains("StartFragment:")).then(|| html.to_string())
+}
+
+/// Keeps a clipboard "Rich Text Format" block, if it is one and small enough.
+pub fn rich_rtf(bytes: &[u8]) -> Option<String> {
+    let bytes = without_trailing_nuls(bytes);
+    if bytes.is_empty() || bytes.len() > RICH_LIMIT {
+        return None;
+    }
+    let rtf = std::str::from_utf8(bytes).ok()?;
+    rtf.starts_with("{\\rtf").then(|| rtf.to_string())
+}
+
+/// Writes text with the formatting it was copied with: RTF and HTML first, then the plain text,
+/// so an app that reads formatting gets it and any other app gets the text.
+#[cfg(windows)]
+pub fn write_formatted_text(text: &str, html: Option<&str>, rtf: Option<&str>) -> Result<(), String> {
+    if html.is_none() && rtf.is_none() {
+        return write_text(text);
+    }
+    let f = formats();
+    let mut entries = Vec::with_capacity(3);
+    if let Some(rtf) = rtf {
+        let mut bytes = rtf.as_bytes().to_vec();
+        bytes.push(0);
+        entries.push((f.rtf, bytes));
+    }
+    if let Some(html) = html {
+        let mut bytes = html.as_bytes().to_vec();
+        bytes.push(0);
+        entries.push((f.html, bytes));
+    }
+    let mut bytes = Vec::with_capacity((text.len() + 1) * 2);
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes.extend_from_slice(&[0, 0]);
+    entries.push((CF_UNICODETEXT.0 as u32, bytes));
+    set_clipboard_entries(entries, "Clipboard is busy, try again")
+}
+
+#[cfg(not(windows))]
+pub fn write_formatted_text(_text: &str, _html: Option<&str>, _rtf: Option<&str>) -> Result<(), String> {
+    Ok(())
+}
+
 /// Writes a `CF_HDROP` file list onto the Windows clipboard.
 #[cfg(windows)]
 pub fn write_file_list(paths: &[String]) -> Result<(), String> {
@@ -686,7 +761,7 @@ pub fn write_image_png(png: &[u8]) -> Result<(), String> {
 /// Writes a history item back to the clipboard.
 pub fn write_item(item: &HistoryItem, images_dir: &Path) -> Result<(), String> {
     match &item.data {
-        ItemData::Text { text } => write_text(text),
+        ItemData::Text { text, html, rtf } => write_formatted_text(text, html.as_deref(), rtf.as_deref()),
         ItemData::Image { image, .. } => {
             let png = fs::read(images_dir.join(image))
                 .map_err(|_| "These files no longer exist".to_string())?;
@@ -726,7 +801,7 @@ pub fn write_item(item: &HistoryItem, images_dir: &Path) -> Result<(), String> {
                 let text = parts
                     .iter()
                     .filter_map(|p| match &p.data {
-                        ItemData::Text { text } => Some(text.as_str()),
+                        ItemData::Text { text, .. } => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -926,6 +1001,22 @@ impl ClipboardWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formatting_is_kept_only_when_whole_and_small_enough() {
+        let html = "Version:0.9\r\nStartHTML:0000000097\r\nEndHTML:0000000170\r\nStartFragment:0000000131\r\nEndFragment:0000000134\r\n<html><body><!--StartFragment--><b>hi</b><!--EndFragment--></body></html>";
+        let mut with_nul = html.as_bytes().to_vec();
+        with_nul.extend_from_slice(&[0, 0]);
+        assert_eq!(rich_html(&with_nul).as_deref(), Some(html));
+        assert_eq!(rich_html(b"<b>no header</b>"), None);
+        assert_eq!(rich_html(&[0xff, 0xfe, 0]), None);
+        let big = format!("Version:0.9\r\nStartFragment:1\r\n{}", "x".repeat(RICH_LIMIT));
+        assert_eq!(rich_html(big.as_bytes()), None);
+
+        assert_eq!(rich_rtf(b"{\\rtf1\\ansi hi}\0").as_deref(), Some("{\\rtf1\\ansi hi}"));
+        assert_eq!(rich_rtf(b"plain"), None);
+        assert_eq!(rich_rtf(b""), None);
+    }
 
     #[test]
     fn the_tray_is_never_a_paste_target() {

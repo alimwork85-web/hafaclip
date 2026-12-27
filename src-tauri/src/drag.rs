@@ -253,7 +253,7 @@ fn collect_drag_files(item: &HistoryItem, data_dir: &Path) -> Vec<String> {
 pub fn build_drag_content(item: &HistoryItem, as_file: bool, data_dir: &Path) -> Option<DragContent> {
     if as_file {
         let text = match &item.data {
-            ItemData::Text { text } => Some(text.clone()),
+            ItemData::Text { text, .. } => Some(text.clone()),
             ItemData::Group { parts, .. }
                 if parts
                     .iter()
@@ -263,7 +263,7 @@ pub fn build_drag_content(item: &HistoryItem, as_file: bool, data_dir: &Path) ->
                     parts
                         .iter()
                         .filter_map(|p| match &p.data {
-                            ItemData::Text { text } => Some(text.as_str()),
+                            ItemData::Text { text, .. } => Some(text.as_str()),
                             _ => None,
                         })
                         .collect::<Vec<_>>()
@@ -310,7 +310,7 @@ pub fn build_drag_content(item: &HistoryItem, as_file: bool, data_dir: &Path) ->
     }
 
     match &item.data {
-        ItemData::Text { text } => (!text.is_empty()).then_some(DragContent::Text {
+        ItemData::Text { text, .. } => (!text.is_empty()).then_some(DragContent::Text {
             text: text.clone(),
         }),
         ItemData::Image { image, .. } => {
@@ -335,7 +335,7 @@ pub fn build_drag_content(item: &HistoryItem, as_file: bool, data_dir: &Path) ->
                         let joined = parts
                             .iter()
                             .filter_map(|p| match &p.data {
-                                ItemData::Text { text } => Some(text.as_str()),
+                                ItemData::Text { text, .. } => Some(text.as_str()),
                                 _ => None,
                             })
                             .collect::<Vec<_>>()

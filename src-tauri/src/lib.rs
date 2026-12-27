@@ -1014,7 +1014,7 @@ fn items_drop(
                 slot: None,
                 app: None,
                 tag: None,
-                data: ItemData::Text { text },
+                data: ItemData::Text { text, html: None, rtf: None },
             }
         })
     });
