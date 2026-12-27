@@ -701,7 +701,7 @@ mod tests {
             slot: None,
             app: None,
             tag: None,
-            data: ItemData::Text { text: t.into() },
+            data: ItemData::Text { text: t.into(), html: None, rtf: None },
         }
     }
     fn texts(items: &[HistoryItem]) -> Vec<String> {

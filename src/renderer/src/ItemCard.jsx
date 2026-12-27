@@ -53,6 +53,8 @@ const FILES_SHOWN = 3
 
 // "Paste as" choices for text cards; each pastes a converted copy and leaves the item itself unchanged.
 const PASTE_AS = {
+  // The text alone, without the formatting it was copied with.
+  pastePlainText: (text) => text,
   pasteCleanUrl: cleanUrl,
   pasteCleanText: cleanWhitespace,
   pasteWesternDigits: westernDigits,
@@ -454,8 +456,8 @@ export default function ItemCard({ lang, number, item, selected, dropTarget, exp
         <div ref={menuRef} className="paste-menu" role="menu">
           {isText
             ? Object.entries(PASTE_AS).map(([key, fn]) => (
-                // Greyed out when the conversion would change nothing in this text.
-                <button key={key} role="menuitem" disabled={fn(item.text) === item.text} onClick={action(() => (closeMenu(), onPasteAs(fn)))}>
+                // Greyed out when the conversion would change nothing in this text (or it has no formatting to drop).
+                <button key={key} role="menuitem" disabled={key === 'pastePlainText' ? !(item.html || item.rtf) : fn(item.text) === item.text} onClick={action(() => (closeMenu(), onPasteAs(fn)))}>
                   {t(lang, key)}
                 </button>
               ))

@@ -5,7 +5,7 @@ pub const HISTORY_LIMIT: usize = 1000;
 
 pub fn signature_of(item: &HistoryItem) -> String {
     match &item.data {
-        ItemData::Text { text } => format!("text:{text}"),
+        ItemData::Text { text, .. } => format!("text:{text}"),
         ItemData::Files { files } => format!("files:{}", files.join("|")),
         ItemData::Group { parts, .. } => {
             let joined = parts.iter().map(signature_of).collect::<Vec<_>>().join("\u{0001}");
@@ -34,6 +34,10 @@ pub fn add_item(
     let fresh = match existing {
         Some(mut prev) => {
             prev.created_at = item.created_at;
+            // The same text copied again keeps the formatting of its newest copy.
+            if let ItemData::Text { .. } = item.data {
+                prev.data = item.data;
+            }
             prev
         }
         None => item,
@@ -352,7 +356,7 @@ mod tests {
             slot: None,
             app: None,
             tag: None,
-            data: ItemData::Text { text: t.into() },
+            data: ItemData::Text { text: t.into(), html: None, rtf: None },
         }
     }
 
@@ -382,6 +386,30 @@ mod tests {
         let (items, _) = add_item(vec![text("a", 0, false), text("b", 0, false)], dup, HISTORY_LIMIT);
         assert_eq!(items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["b", "a"]);
         assert_eq!(items[0].created_at, 5);
+    }
+
+    #[test]
+    fn the_same_text_copied_again_keeps_its_newest_formatting() {
+        let mut first = text("b", 0, true);
+        first.data = ItemData::Text { text: "b".into(), html: Some("old".into()), rtf: None };
+        let mut again = text("b", 5, false);
+        again.id = "new".into();
+        again.data = ItemData::Text { text: "b".into(), html: None, rtf: Some("{\\rtf1 b}".into()) };
+        let (items, _) = add_item(vec![first], again, HISTORY_LIMIT);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "b");
+        assert!(items[0].pinned);
+        let ItemData::Text { html, rtf, .. } = &items[0].data else { panic!() };
+        assert_eq!(html, &None);
+        assert_eq!(rtf.as_deref(), Some("{\\rtf1 b}"));
+    }
+
+    #[test]
+    fn text_saved_before_formatting_was_kept_still_loads_and_saves_the_same() {
+        let old = r#"{"id":"a","createdAt":1,"kind":"text","text":"hi"}"#;
+        let item: HistoryItem = serde_json::from_str(old).unwrap();
+        assert!(matches!(&item.data, ItemData::Text { html: None, rtf: None, .. }));
+        assert_eq!(serde_json::to_value(&item).unwrap(), serde_json::from_str::<serde_json::Value>(r#"{"id":"a","createdAt":1,"pinned":false,"kind":"text","text":"hi"}"#).unwrap());
     }
 
     #[test]

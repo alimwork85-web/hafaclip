@@ -24,6 +24,12 @@ pub struct HistoryItem {
 pub enum ItemData {
     Text {
         text: String,
+        /// The copy's formatting as Windows' "HTML Format" (CF_HTML, header included), when the app gave one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        html: Option<String>,
+        /// The copy's formatting as "Rich Text Format", when the app gave one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rtf: Option<String>,
     },
     Image {
         image: String,
