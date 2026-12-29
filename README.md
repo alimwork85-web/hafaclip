@@ -188,7 +188,7 @@ Like the installed version, it needs WebView2, which is part of Windows 11 and m
 
 ## Is it a virus?
 
-No, but a few antivirus engines do flag the installer, so here is the full result and not only the good half. These results are for the 4.6.0 files, scanned on VirusTotal on December 22, 2026. **We have not scanned the 4.7.0 files**, so their numbers may differ; you can scan them yourself (see below).
+No, but a few antivirus engines do flag the installer, so here is the full result and not only the good half. These results are for the 4.6.0 files, scanned on VirusTotal on December 22, 2026. **We have not scanned the 4.8.0 files**, so their numbers may differ; you can scan them yourself (see below).
 
 **4.6.0 installer: 3 of 68 engines flag it** (Arctic Wolf, SecureAge and Trapmine). Microsoft, Kaspersky and BitDefender do not. [See the live result](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
 
@@ -203,13 +203,13 @@ No, but a few antivirus engines do flag the installer, so here is the full resul
 **You do not have to take our word for it:**
 
 - **Read the code.** All of it is in this repository.
-- **See where the files come from.** GitHub builds them from this code, not our own PC: [the 4.7.0 build](https://github.com/alimwork85-web/hafaclip/actions/runs/51728282598).
-- **Check your download.** In PowerShell, run `Get-FileHash HafaClip.Setup.4.7.0.exe` and compare:
+- **See where the files come from.** GitHub builds them from this code, not our own PC: [the 4.8.0 build](https://github.com/alimwork85-web/hafaclip/actions/runs/52606721991).
+- **Check your download.** In PowerShell, run `Get-FileHash HafaClip.Setup.4.8.0.exe` and compare:
 
   | File | SHA-256 |
   |---|---|
-  | `HafaClip.Setup.4.7.0.exe` | `510502dcadeb895c4fea17df90c05e69ca6fb7a8dc49210f69f7441e950a24f4` |
-  | `HafaClip.Portable.4.7.0.zip` | `55b1de52f0532d9fe29078e40b6147693701c27e402b53953c37f79ea275cd36` |
+  | `HafaClip.Setup.4.8.0.exe` | `18a9d13bb439e3c921ade624ff69eb67294c27e7cc0f5a8f5785d91e982844b3` |
+  | `HafaClip.Portable.4.8.0.zip` | `29059b4a0844e62608fbff25b2084a1de0ff02854cdcf1942e125e3e8eecf438` |
 
 - **Scan it yourself** on [VirusTotal](https://www.virustotal.com). Numbers can change a little over time as engines update.
 
@@ -442,7 +442,7 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 
 ### هل فيه فيروس؟
 
-لا، لكن قلة من برامج الحماية تعترض على المثبّت، فهذه النتيجة كاملة لا نصفها الحسن وحده. النتيجة لملفي الإصدار 4.6.0، وفُحصا في VirusTotal يوم 22 ديسمبر 2026. **أما ملفا 4.7.0 فلم نفحصهما**، وقد تختلف أرقامهما، ولك أن تفحصهما بنفسك (انظر أدناه).
+لا، لكن قلة من برامج الحماية تعترض على المثبّت، فهذه النتيجة كاملة لا نصفها الحسن وحده. النتيجة لملفي الإصدار 4.6.0، وفُحصا في VirusTotal يوم 22 ديسمبر 2026. **أما ملفا 4.8.0 فلم نفحصهما**، وقد تختلف أرقامهما، ولك أن تفحصهما بنفسك (انظر أدناه).
 
 **مثبّت 4.6.0: اعترض عليه 3 من 68** (Arctic Wolf وSecureAge وTrapmine). ولم يعترض Microsoft ولا Kaspersky ولا BitDefender. [افتح النتيجة في VirusTotal](https://www.virustotal.com/gui/file/41fcc271125300b80e9b3b9a948deec1c0dce7ddf0b72949a83a0cf30d7074d9/detection)
 
@@ -457,13 +457,13 @@ Built with [Tauri 2](https://tauri.app), [Rust](https://www.rust-lang.org), [win
 **ولا تكتفِ بكلامنا:**
 
 - **اقرأ الشيفرة:** كلها في هذا المستودع.
-- **انظر من أين جاء الملفان:** يبنيهما GitHub من هذه الشيفرة، لا جهازنا: [بناء 4.7.0](https://github.com/alimwork85-web/hafaclip/actions/runs/51728282598).
-- **تحقق من ملفك:** شغّل في PowerShell الأمر `Get-FileHash HafaClip.Setup.4.7.0.exe` وقارن الناتج:
+- **انظر من أين جاء الملفان:** يبنيهما GitHub من هذه الشيفرة، لا جهازنا: [بناء 4.8.0](https://github.com/alimwork85-web/hafaclip/actions/runs/52606721991).
+- **تحقق من ملفك:** شغّل في PowerShell الأمر `Get-FileHash HafaClip.Setup.4.8.0.exe` وقارن الناتج:
 
   | الملف | SHA-256 |
   |---|---|
-  | `HafaClip.Setup.4.7.0.exe` | `510502dcadeb895c4fea17df90c05e69ca6fb7a8dc49210f69f7441e950a24f4` |
-  | `HafaClip.Portable.4.7.0.zip` | `55b1de52f0532d9fe29078e40b6147693701c27e402b53953c37f79ea275cd36` |
+  | `HafaClip.Setup.4.8.0.exe` | `18a9d13bb439e3c921ade624ff69eb67294c27e7cc0f5a8f5785d91e982844b3` |
+  | `HafaClip.Portable.4.8.0.zip` | `29059b4a0844e62608fbff25b2084a1de0ff02854cdcf1942e125e3e8eecf438` |
 
 - **افحصه بنفسك** في [VirusTotal](https://www.virustotal.com). وقد تتغير الأرقام قليلًا مع الوقت.
 
